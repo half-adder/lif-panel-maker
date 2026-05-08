@@ -1,0 +1,84 @@
+"""Tests for the init scaffolder."""
+
+from datetime import date
+
+from lif_figure.init import scaffold_yaml
+
+
+def test_scaffold_one_collection():
+    yaml_text = scaffold_yaml(
+        lif_name="exp.lif",
+        today=date(2026, 5, 8),
+        series_to_channel_count=[
+            ("1/Series001", 3),
+            ("1/Series002", 3),
+        ],
+    )
+    assert "exp.lif" in yaml_text
+    assert "2026-05-08" in yaml_text
+    assert '"1":' in yaml_text
+    assert "DAPI,Ch1,Ch2" in yaml_text
+    # Series listing comment
+    assert "1/Series001" in yaml_text
+    assert "1/Series002" in yaml_text
+
+
+def test_scaffold_multiple_collections_first_seen_order():
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif",
+        today=date(2026, 5, 8),
+        series_to_channel_count=[
+            ("2/A", 2),
+            ("1/A", 2),
+            ("2/B", 2),
+        ],
+    )
+    # '2' should come before '1' since '2/A' was seen first.
+    assert yaml_text.index('"2":') < yaml_text.index('"1":')
+
+
+def test_scaffold_bare_series_uses_empty_key():
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif",
+        today=date(2026, 5, 8),
+        series_to_channel_count=[("Series001", 2)],
+    )
+    assert '"":' in yaml_text
+
+
+def test_scaffold_truncates_long_series_lists():
+    pairs = [(f"1/S{i:03d}", 3) for i in range(10)]
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif", today=date(2026, 5, 8),
+        series_to_channel_count=pairs,
+    )
+    assert "...7 more" in yaml_text  # 10 - 3 shown
+
+
+def test_scaffold_warns_on_inconsistent_channel_counts():
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif", today=date(2026, 5, 8),
+        series_to_channel_count=[
+            ("1/A", 3), ("1/B", 3), ("1/C", 2),
+        ],
+    )
+    # Modal count is 3.
+    assert "DAPI,Ch1,Ch2" in yaml_text
+    assert "WARNING" in yaml_text
+
+
+def test_scaffold_channel_placeholder_arity():
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif", today=date(2026, 5, 8),
+        series_to_channel_count=[("1/A", 4)],
+    )
+    assert "DAPI,Ch1,Ch2,Ch3" in yaml_text
+
+
+def test_scaffold_empty_input_raises():
+    import pytest
+    with pytest.raises(ValueError, match="No series"):
+        scaffold_yaml(
+            lif_name="x.lif", today=date(2026, 5, 8),
+            series_to_channel_count=[],
+        )
