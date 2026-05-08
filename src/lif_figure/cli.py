@@ -8,7 +8,7 @@ from typing import Optional
 import click
 import matplotlib.pyplot as plt
 
-from lif_figure.config import load_config, DEFAULT_AUTO_CONTRAST_PERCENTILES
+from lif_figure.config import Config, load_config, DEFAULT_AUTO_CONTRAST_PERCENTILES
 from lif_figure.reader import list_series, read_series, extract_series_metadata, LifFile
 from lif_figure.figure import build_figure, build_rows_figure, compute_normalization_ranges
 
@@ -27,6 +27,18 @@ class DefaultGroup(click.Group):
         except click.UsageError:
             args.insert(0, self.default_command)
             return super().resolve_command(ctx, args)
+
+
+def resolve_series_config(
+    base: Config,
+    series_name: str,
+    cli_overrides: dict,
+) -> Config:
+    """Return the effective Config for one series.
+
+    cli_overrides come from CLI flags (already-applied to base). This
+    function applies the per-collection block on top."""
+    return base.resolve_for(collection_key(series_name))
 
 
 def collection_key(series_name: str) -> str:
@@ -290,9 +302,6 @@ def figures(
         click.echo(f"Valid modes: {', '.join(valid_modes)}, max:START-END", err=True)
         sys.exit(1)
 
-    # Parse channel names
-    channel_names = [c.strip() for c in channels.split(",")]
-
     config_path = resolve_config(config, input_path)
     cfg = load_config(config_path)
 
@@ -314,9 +323,14 @@ def figures(
                 click.echo("Expected format: LOW,HIGH (e.g., '0.5,99.5')", err=True)
                 sys.exit(1)
 
-    # Handle background color override
+    # Apply CLI flag overrides to base cfg.
+    if channels is not None:
+        cfg.channels = [c.strip() for c in channels.split(",") if c.strip()]
     if background is not None:
         cfg.background = background
+    cfg.zstack = zstack
+    cfg.per_slice_norm = per_slice_norm
+    cfg.show_metadata = not no_metadata
 
     # Get series to process
     all_series = list_series(input_path)
@@ -359,6 +373,15 @@ def figures(
         click.echo(f"  Series {i} of {len(series_names)}: \"{series_name}\"", nl=False)
 
         try:
+            series_cfg = resolve_series_config(cfg, series_name, {})
+            if series_cfg.channels is None:
+                click.echo(
+                    f" [SKIP: no channels configured for collection "
+                    f"'{collection_key(series_name)}']"
+                )
+                continue
+            channel_names = series_cfg.channels
+
             data, pixel_size_um, z_pixel_size_um = read_series(input_path, series_name, zstack)
 
             # Extract metadata if needed
@@ -380,13 +403,13 @@ def figures(
             if data.ndim == 3:
                 # Single figure (max projection)
                 fig = build_figure(
-                    data, channel_names, cfg, pixel_size_um,
+                    data, channel_names, series_cfg, pixel_size_um,
                     metadata=metadata, show_metadata=show_metadata
                 )
 
                 output_file = output_path / series_to_path(series_name).with_suffix(".pdf")
                 output_file.parent.mkdir(parents=True, exist_ok=True)
-                save_figure(fig, output_file, cfg.background)
+                save_figure(fig, output_file, series_cfg.background)
                 plt.close(fig)
 
                 click.echo(f" → {output_file}")
@@ -400,17 +423,17 @@ def figures(
                 norm_ranges = None
                 if not per_slice_norm:
                     norm_ranges = compute_normalization_ranges(
-                        data, cfg.auto_contrast_percentiles
+                        data, series_cfg.auto_contrast_percentiles
                     )
 
                 for z in range(data.shape[0]):
                     fig = build_figure(
-                        data[z], channel_names, cfg, pixel_size_um,
+                        data[z], channel_names, series_cfg, pixel_size_um,
                         metadata=metadata, show_metadata=show_metadata,
                         normalization_ranges=norm_ranges,
                     )
                     output_file = subdir / f"z{z:02d}.pdf"
-                    save_figure(fig, output_file, cfg.background)
+                    save_figure(fig, output_file, series_cfg.background)
                     plt.close(fig)
 
                 click.echo(f" → {subdir}/ ({data.shape[0]} frames)")
@@ -420,11 +443,11 @@ def figures(
                 norm_ranges = None
                 if not per_slice_norm:
                     norm_ranges = compute_normalization_ranges(
-                        data, cfg.auto_contrast_percentiles
+                        data, series_cfg.auto_contrast_percentiles
                     )
 
                 fig = build_rows_figure(
-                    data, channel_names, cfg, pixel_size_um,
+                    data, channel_names, series_cfg, pixel_size_um,
                     z_pixel_size_um=z_pixel_size_um,
                     metadata=metadata, show_metadata=show_metadata,
                     normalization_ranges=norm_ranges,
@@ -432,7 +455,7 @@ def figures(
 
                 output_file = output_path / series_to_path(series_name).with_suffix(".pdf")
                 output_file.parent.mkdir(parents=True, exist_ok=True)
-                save_figure(fig, output_file, cfg.background)
+                save_figure(fig, output_file, series_cfg.background)
                 plt.close(fig)
 
                 click.echo(f" → {output_file} ({data.shape[0]} rows)")

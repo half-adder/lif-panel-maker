@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output, resolve_config
+from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output, resolve_config, resolve_series_config
+from lif_figure.config import Config
 
 
 class TestSeriesToPath:
@@ -118,6 +119,19 @@ class TestResolveConfig:
         cwd.mkdir()
         (cwd / "lif-figure.yaml").write_text("cwd\n")
         assert resolve_config(None, lif, cwd=cwd) == sibling
+
+
+def test_resolve_series_config_uses_collection_block():
+    base = Config(
+        channels=["DAPI", "Ch1"],
+        collections={"1": {"channels": "DAPI,ALFA"}},
+    )
+    assert resolve_series_config(base, "1/Series001", {}).channels == ["DAPI", "ALFA"]
+
+
+def test_resolve_series_config_falls_through_to_base():
+    base = Config(channels=["A", "B"], collections={"1": {"background": "white"}})
+    assert resolve_series_config(base, "Series001", {}).channels == ["A", "B"]
 
 
 class TestCollectionKey:
