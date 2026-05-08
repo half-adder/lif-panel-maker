@@ -2,6 +2,7 @@
 
 import re
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any, Optional
 
@@ -11,6 +12,16 @@ import matplotlib.pyplot as plt
 from lif_figure.config import Config, load_config, DEFAULT_AUTO_CONTRAST_PERCENTILES
 from lif_figure.reader import list_series, read_series, extract_series_metadata, LifFile
 from lif_figure.figure import build_figure, build_rows_figure, compute_normalization_ranges
+from lif_figure.init import scaffold_yaml
+
+
+def read_channel_counts(lif_path: Path, series_names: list[str]) -> list[int]:
+    """Return channel count per series. Lightweight: reads metadata only."""
+    lif = LifFile(str(lif_path))
+    name_to_count = {
+        info.get("name"): info.get("channels", 1) for info in lif.image_list
+    }
+    return [name_to_count[name] for name in series_names]
 
 
 class DefaultGroup(click.Group):
@@ -531,14 +542,32 @@ def figures(
 
 
 @main.command(name="init")
-@click.argument("input_file", type=click.Path(exists=True))
+@click.argument("input_file", type=click.Path(exists=True, dir_okay=False))
 @click.option("-o", "--output", type=click.Path(), default=None,
               help="Output YAML path (default: <lif-dir>/lif-figure.yaml)")
 @click.option("--force", is_flag=True, default=False,
               help="Overwrite if the output file already exists")
 def init_cmd(input_file: str, output: Optional[str], force: bool) -> None:
     """Scaffold a lif-figure.yaml from a LIF file."""
-    raise NotImplementedError("init implemented in Task 12")
+    lif_path = Path(input_file).expanduser().resolve()
+
+    output_path = Path(output).expanduser() if output else default_config_path(lif_path)
+    if output_path.exists() and not force:
+        click.echo(f"Error: {output_path} exists; use --force to overwrite.", err=True)
+        sys.exit(1)
+
+    series_names = list_series(lif_path)
+    if not series_names:
+        click.echo(f"Error: No series found in {lif_path}.", err=True)
+        sys.exit(1)
+    counts = read_channel_counts(lif_path, series_names)
+    yaml_text = scaffold_yaml(
+        lif_name=lif_path.name,
+        today=date.today(),
+        series_to_channel_count=list(zip(series_names, counts)),
+    )
+    output_path.write_text(yaml_text)
+    click.echo(f"Wrote {output_path}")
 
 
 if __name__ == "__main__":

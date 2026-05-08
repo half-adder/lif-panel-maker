@@ -119,3 +119,82 @@ def test_scaffold_handles_special_characters_in_key():
     assert 'c\\d' in parsed["collections"]
     assert parsed["collections"]['a"b']["channels"] == "DAPI,Ch1"
     assert parsed["collections"]['c\\d']["channels"] == "DAPI,Ch1"
+
+
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from lif_figure.cli import main
+
+
+def test_init_writes_default_path_next_to_lif(tmp_path, monkeypatch):
+    lif = tmp_path / "data" / "exp.lif"
+    lif.parent.mkdir()
+    lif.touch()
+
+    from lif_figure import cli
+    monkeypatch.setattr(cli, "list_series", lambda p: ["1/Series001", "1/Series002"])
+    monkeypatch.setattr(
+        cli, "read_channel_counts",
+        lambda p, names: [3 for _ in names],
+    )
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["init", str(lif)])
+
+    assert result.exit_code == 0, result.output
+    out = lif.parent / "lif-figure.yaml"
+    assert out.exists()
+    text = out.read_text()
+    assert '"1":' in text
+
+
+def test_init_refuses_overwrite_without_force(tmp_path, monkeypatch):
+    lif = tmp_path / "exp.lif"
+    lif.touch()
+    existing = tmp_path / "lif-figure.yaml"
+    existing.write_text("preserved\n")
+
+    from lif_figure import cli
+    monkeypatch.setattr(cli, "list_series", lambda p: ["S1"])
+    monkeypatch.setattr(cli, "read_channel_counts", lambda p, names: [2])
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["init", str(lif)])
+    assert result.exit_code != 0
+    assert "exists" in result.output.lower()
+    assert existing.read_text() == "preserved\n"
+
+
+def test_init_force_overwrites(tmp_path, monkeypatch):
+    lif = tmp_path / "exp.lif"
+    lif.touch()
+    existing = tmp_path / "lif-figure.yaml"
+    existing.write_text("preserved\n")
+
+    from lif_figure import cli
+    monkeypatch.setattr(cli, "list_series", lambda p: ["S1"])
+    monkeypatch.setattr(cli, "read_channel_counts", lambda p, names: [2])
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["init", str(lif), "--force"])
+    assert result.exit_code == 0
+    assert existing.read_text() != "preserved\n"
+
+
+def test_init_explicit_output_path(tmp_path, monkeypatch):
+    lif = tmp_path / "exp.lif"
+    lif.touch()
+    target = tmp_path / "elsewhere" / "config.yaml"
+    target.parent.mkdir()
+
+    from lif_figure import cli
+    monkeypatch.setattr(cli, "list_series", lambda p: ["S1"])
+    monkeypatch.setattr(cli, "read_channel_counts", lambda p, names: [2])
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["init", str(lif), "-o", str(target)])
+    assert result.exit_code == 0
+    assert target.exists()
