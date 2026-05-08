@@ -323,14 +323,15 @@ def figures(
                 click.echo("Expected format: LOW,HIGH (e.g., '0.5,99.5')", err=True)
                 sys.exit(1)
 
-    # Apply CLI flag overrides to base cfg.
+    # Apply CLI flag overrides to the base Config. Channels and background use
+    # Click default=None, so `is not None` reliably signals user intent.
+    # zstack, per_slice_norm, and show_metadata still flow through local
+    # variables in the loop; per-collection wiring lands when those fields
+    # are actually consumed downstream.
     if channels is not None:
         cfg.channels = [c.strip() for c in channels.split(",") if c.strip()]
     if background is not None:
         cfg.background = background
-    cfg.zstack = zstack
-    cfg.per_slice_norm = per_slice_norm
-    cfg.show_metadata = not no_metadata
 
     # Get series to process
     all_series = list_series(input_path)
