@@ -73,3 +73,26 @@ def test_load_config_parses_channels_list(tmp_path):
     cfg = load_config(config_file)
 
     assert cfg.channels == ["DAPI", "GFP"]
+
+
+def test_config_overridable_fields_default_none():
+    """Optional CLI/YAML overrides default to None on Config."""
+    cfg = Config()
+    assert cfg.zstack is None
+    assert cfg.per_slice_norm is None
+    assert cfg.show_metadata is None
+
+
+def test_load_config_parses_overridable_fields(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(
+        "zstack: max\n"
+        "per_slice_norm: true\n"
+        "show_metadata: false\n"
+    )
+
+    cfg = load_config(config_file)
+
+    assert cfg.zstack == "max"
+    assert cfg.per_slice_norm is True
+    assert cfg.show_metadata is False

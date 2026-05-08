@@ -25,6 +25,9 @@ class Config:
     background: str = "black"
     auto_contrast_percentiles: Optional[tuple[float, float]] = None
     channels: Optional[list[str]] = None
+    zstack: Optional[str] = None
+    per_slice_norm: Optional[bool] = None
+    show_metadata: Optional[bool] = None
 
     def get_color(self, channel_name: str, index: int) -> str:
         """Get color for a channel, checking overrides first."""
@@ -71,4 +74,7 @@ def load_config(config_path: Optional[Path]) -> Config:
         background=data.get("background", "black"),
         auto_contrast_percentiles=auto_contrast_percentiles,
         channels=channels,
+        zstack=data.get("zstack"),
+        per_slice_norm=data.get("per_slice_norm"),
+        show_metadata=data.get("show_metadata"),
     )
