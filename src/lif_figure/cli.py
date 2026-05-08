@@ -205,9 +205,9 @@ def main(
 
     Each series produces a PDF with grayscale channel panels and a color merge.
     """
-    input_path = Path(input_file)
-    output_path = Path(output)
-    config_path = Path(config) if config else None
+    input_path = Path(input_file).expanduser()
+    output_path = Path(output).expanduser()
+    config_path = Path(config).expanduser() if config else None
 
     # Validate input file
     if not input_path.exists():
