@@ -49,6 +49,26 @@ def resolve_output(explicit: Optional[str], lif_path: Path) -> Path:
     return Path(explicit).expanduser() if explicit else default_output_dir(lif_path)
 
 
+def resolve_config(
+    explicit: Optional[str],
+    lif_path: Path,
+    cwd: Optional[Path] = None,
+) -> Optional[Path]:
+    """Resolve which config file to use.
+
+    Precedence: explicit --config > <lif-dir>/lif-figure.yaml > ./lif-figure.yaml > None.
+    """
+    if explicit:
+        return Path(explicit).expanduser()
+    sibling = default_config_path(lif_path)
+    if sibling.exists():
+        return sibling
+    cwd_default = (cwd or Path(".")) / "lif-figure.yaml"
+    if cwd_default.exists():
+        return cwd_default
+    return None
+
+
 def series_to_path(series_name: str) -> Path:
     """Convert a series name to a relative Path.
 
@@ -247,7 +267,6 @@ def figures(
     Each series produces a PDF with grayscale channel panels and a color merge.
     """
     input_path = Path(input_file).expanduser()
-    config_path = Path(config).expanduser() if config else None
 
     # Validate input file
     if not input_path.exists():
@@ -274,14 +293,7 @@ def figures(
     # Parse channel names
     channel_names = [c.strip() for c in channels.split(",")]
 
-    # Resolve config: explicit --config > <lif-dir>/lif-figure.yaml > ./lif-figure.yaml > none
-    if config_path is None:
-        sibling = default_config_path(input_path)
-        cwd_default = Path("lif-figure.yaml")
-        if sibling.exists():
-            config_path = sibling
-        elif cwd_default.exists():
-            config_path = cwd_default
+    config_path = resolve_config(config, input_path)
     cfg = load_config(config_path)
 
     # Handle auto-contrast flag

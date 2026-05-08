@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output
+from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output, resolve_config
 
 
 class TestSeriesToPath:
@@ -68,6 +68,56 @@ class TestResolveOutput:
         lif = tmp_path / "exp.lif"
         lif.touch()
         assert resolve_output(None, lif) == lif.resolve().parent / "figures"
+
+
+class TestResolveConfig:
+    def test_explicit_wins_even_when_sibling_exists(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        # sibling exists but explicit should still win
+        (lif.parent / "lif-figure.yaml").write_text("dpi: 1\n")
+        explicit = tmp_path / "elsewhere.yaml"
+        explicit.write_text("dpi: 2\n")
+        assert resolve_config(str(explicit), lif) == explicit
+
+    def test_sibling_used_when_no_explicit(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        sibling = lif.parent / "lif-figure.yaml"
+        sibling.write_text("dpi: 1\n")
+        assert resolve_config(None, lif) == sibling
+
+    def test_cwd_used_when_no_sibling(self, tmp_path):
+        lif_dir = tmp_path / "data"
+        lif_dir.mkdir()
+        lif = lif_dir / "exp.lif"
+        lif.touch()
+        cwd = tmp_path / "elsewhere"
+        cwd.mkdir()
+        cwd_cfg = cwd / "lif-figure.yaml"
+        cwd_cfg.write_text("dpi: 1\n")
+        assert resolve_config(None, lif, cwd=cwd) == cwd_cfg
+
+    def test_none_when_nothing_exists(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        empty_cwd = tmp_path / "empty"
+        empty_cwd.mkdir()
+        assert resolve_config(None, lif, cwd=empty_cwd) is None
+
+    def test_sibling_wins_over_cwd(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        sibling = lif.parent / "lif-figure.yaml"
+        sibling.write_text("sibling\n")
+        cwd = tmp_path / "elsewhere"
+        cwd.mkdir()
+        (cwd / "lif-figure.yaml").write_text("cwd\n")
+        assert resolve_config(None, lif, cwd=cwd) == sibling
 
 
 class TestCollectionKey:
