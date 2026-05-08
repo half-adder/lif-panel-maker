@@ -28,16 +28,6 @@ class DefaultGroup(click.Group):
             args.insert(0, self.default_command)
             return super().resolve_command(ctx, args)
 
-    def parse_args(self, ctx, args):
-        # If the first arg isn't a known subcommand, delegate the entire
-        # invocation (including --help and other flags) to the default
-        # command so that pre-existing CLI usage like
-        # ``lif-figure FILE --channels X`` and ``lif-figure --help`` keep
-        # working.
-        if args and args[0] not in self.commands:
-            args.insert(0, self.default_command)
-        return super().parse_args(ctx, args)
-
 
 def collection_key(series_name: str) -> str:
     """Return the collection portion of a series name (everything before the

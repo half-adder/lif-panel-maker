@@ -95,14 +95,23 @@ def test_cli_requires_lif_file():
 
 
 def test_cli_help():
-    """CLI should show help."""
+    """`lif-figure figures --help` shows the figures-command help."""
     runner = CliRunner()
-    result = runner.invoke(main, ["--help"])
+    result = runner.invoke(main, ["figures", "--help"])
 
     assert result.exit_code == 0
     assert "channels" in result.output
     assert "series" in result.output
     assert "zstack" in result.output
+
+
+def test_cli_group_help():
+    """`lif-figure --help` shows the group-level help listing subcommands."""
+    runner = CliRunner()
+    result = runner.invoke(main, ["--help"])
+    assert result.exit_code == 0
+    assert "figures" in result.output.lower()
+    assert "init" in result.output.lower()
 
 
 def test_cli_has_init_subcommand():
