@@ -198,3 +198,18 @@ def test_init_explicit_output_path(tmp_path, monkeypatch):
     result = runner.invoke(main, ["init", str(lif), "-o", str(target)])
     assert result.exit_code == 0
     assert target.exists()
+
+
+def test_init_errors_on_empty_lif(tmp_path, monkeypatch):
+    """An LIF with no series should error with a clear message."""
+    lif = tmp_path / "exp.lif"
+    lif.touch()
+
+    from lif_figure import cli
+    monkeypatch.setattr(cli, "list_series", lambda p: [])
+
+    runner = CliRunner()
+    result = runner.invoke(main, ["init", str(lif)])
+
+    assert result.exit_code != 0
+    assert "no series" in result.output.lower()

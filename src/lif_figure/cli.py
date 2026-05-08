@@ -16,11 +16,17 @@ from lif_figure.init import scaffold_yaml
 
 
 def read_channel_counts(lif_path: Path, series_names: list[str]) -> list[int]:
-    """Return channel count per series. Lightweight: reads metadata only."""
+    """Return channel count for each named series, in order.
+
+    Names mirror list_series' fallback for unnamed image_list entries
+    (``info.get("name", f"Series {i}")``) so that synthetic names round-trip
+    correctly.
+    """
     lif = LifFile(str(lif_path))
-    name_to_count = {
-        info.get("name"): info.get("channels", 1) for info in lif.image_list
-    }
+    name_to_count: dict[str, int] = {}
+    for i, info in enumerate(lif.image_list):
+        name = info.get("name", f"Series {i}")
+        name_to_count[name] = info.get("channels", 1)
     return [name_to_count[name] for name in series_names]
 
 
