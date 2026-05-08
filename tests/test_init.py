@@ -82,3 +82,40 @@ def test_scaffold_empty_input_raises():
             lif_name="x.lif", today=date(2026, 5, 8),
             series_to_channel_count=[],
         )
+
+
+def test_scaffold_output_is_valid_yaml():
+    """The scaffold output round-trips through yaml.safe_load."""
+    import yaml
+
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif",
+        today=date(2026, 5, 8),
+        series_to_channel_count=[
+            ("1/A", 3),
+            ("1/B", 3),
+            ("2/C", 2),
+        ],
+    )
+    parsed = yaml.safe_load(yaml_text)
+    assert parsed["collections"]["1"]["channels"] == "DAPI,Ch1,Ch2"
+    assert parsed["collections"]["2"]["channels"] == "DAPI,Ch1"
+
+
+def test_scaffold_handles_special_characters_in_key():
+    """Keys containing YAML-significant characters must be safely escaped."""
+    import yaml
+
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif",
+        today=date(2026, 5, 8),
+        series_to_channel_count=[
+            ('a"b/S1', 2),
+            ('c\\d/S2', 2),
+        ],
+    )
+    parsed = yaml.safe_load(yaml_text)
+    assert 'a"b' in parsed["collections"]
+    assert 'c\\d' in parsed["collections"]
+    assert parsed["collections"]['a"b']["channels"] == "DAPI,Ch1"
+    assert parsed["collections"]['c\\d']["channels"] == "DAPI,Ch1"

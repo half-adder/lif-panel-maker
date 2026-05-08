@@ -1,5 +1,6 @@
 """Scaffold a lif-figure.yaml from a LIF file's series listing."""
 
+import json
 from collections import Counter, OrderedDict
 from datetime import date
 
@@ -56,7 +57,7 @@ def scaffold_yaml(
         tail = f", ...{len(names) - 3} more" if len(names) > 3 else ""
         comment = f"# {len(names)} series: {head}{tail}"
 
-        lines.append(f'  "{key}":  {comment}')
+        lines.append(f'  {json.dumps(key)}:  {comment}')
 
         warn = ""
         if len(set(counts)) > 1:
