@@ -13,6 +13,14 @@ from lif_figure.reader import list_series, read_series, extract_series_metadata,
 from lif_figure.figure import build_figure, build_rows_figure, compute_normalization_ranges
 
 
+def collection_key(series_name: str) -> str:
+    """Return the collection portion of a series name (everything before the
+    last '/'). Bare series with no '/' return ''."""
+    if "/" not in series_name:
+        return ""
+    return series_name.rsplit("/", 1)[0]
+
+
 def series_to_path(series_name: str) -> Path:
     """Convert a series name to a relative Path.
 

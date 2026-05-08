@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from lif_figure.cli import main, series_to_path, parse_series_indices
+from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key
 
 
 class TestSeriesToPath:
@@ -42,6 +42,24 @@ class TestSeriesToPath:
         # Pathological input should still produce a usable path, not an error.
         assert series_to_path("../..") == Path("_")
         assert series_to_path("/") == Path("_")
+
+
+class TestCollectionKey:
+    """collection_key returns the dirname of a series name."""
+
+    def test_bare_series(self):
+        assert collection_key("Series001") == ""
+
+    def test_single_collection(self):
+        assert collection_key("1/Series001") == "1"
+
+    def test_nested(self):
+        assert collection_key("A/B/Series001") == "A/B"
+
+    def test_trailing_slash(self):
+        # Defensive: should treat 'A/' as collection 'A' with empty leaf,
+        # but per the design dirname semantics, returns 'A'.
+        assert collection_key("A/") == "A"
 
 
 def test_cli_requires_channels():
