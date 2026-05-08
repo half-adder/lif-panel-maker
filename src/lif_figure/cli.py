@@ -13,9 +13,21 @@ from lif_figure.reader import list_series, read_series, extract_series_metadata,
 from lif_figure.figure import build_figure, build_rows_figure, compute_normalization_ranges
 
 
-def sanitize_filename(name: str) -> str:
-    """Sanitize a string for use as filename."""
-    return re.sub(r'[/\\:*?"<>|]', "_", name)
+def series_to_path(series_name: str) -> Path:
+    """Convert a series name to a relative Path.
+
+    LIF series names may include collection prefixes separated by '/',
+    e.g. 'Experiment A/Subgroup/Series001'. Each '/' becomes a directory
+    boundary; each component is sanitized for the filesystem. Empty,
+    '.', and '..' components are dropped to keep paths inside the
+    output dir.
+    """
+    parts = [
+        re.sub(r'[\\:*?"<>|]', "_", p)
+        for p in series_name.split("/")
+        if p and p not in {".", ".."}
+    ]
+    return Path(*parts) if parts else Path("_")
 
 
 def save_figure(fig, output_file: Path, background: str) -> None:
@@ -317,8 +329,8 @@ def main(
                     metadata=metadata, show_metadata=show_metadata
                 )
 
-                safe_name = sanitize_filename(series_name)
-                output_file = output_path / f"{safe_name}.pdf"
+                output_file = output_path / series_to_path(series_name).with_suffix(".pdf")
+                output_file.parent.mkdir(parents=True, exist_ok=True)
                 save_figure(fig, output_file, cfg.background)
                 plt.close(fig)
 
@@ -326,8 +338,8 @@ def main(
 
             elif zstack == "frames":
                 # Separate PDF per Z frame
-                subdir = output_path / sanitize_filename(series_name)
-                subdir.mkdir(exist_ok=True)
+                subdir = output_path / series_to_path(series_name)
+                subdir.mkdir(parents=True, exist_ok=True)
 
                 # Compute stack-wide normalization ranges (unless per-slice)
                 norm_ranges = None
@@ -363,8 +375,8 @@ def main(
                     normalization_ranges=norm_ranges,
                 )
 
-                safe_name = sanitize_filename(series_name)
-                output_file = output_path / f"{safe_name}.pdf"
+                output_file = output_path / series_to_path(series_name).with_suffix(".pdf")
+                output_file.parent.mkdir(parents=True, exist_ok=True)
                 save_figure(fig, output_file, cfg.background)
                 plt.close(fig)
 

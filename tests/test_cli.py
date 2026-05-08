@@ -1,17 +1,47 @@
 """Tests for CLI module."""
 
+from pathlib import Path
+
 import pytest
 from click.testing import CliRunner
 
-from lif_figure.cli import main, sanitize_filename, parse_series_indices
+from lif_figure.cli import main, series_to_path, parse_series_indices
 
 
-def test_sanitize_filename():
-    """sanitize_filename should replace invalid characters."""
-    assert sanitize_filename("Normal Name") == "Normal Name"
-    assert sanitize_filename("With/Slash") == "With_Slash"
-    assert sanitize_filename("With\\Backslash") == "With_Backslash"
-    assert sanitize_filename("With:Colon") == "With_Colon"
+class TestSeriesToPath:
+    """series_to_path converts a LIF series name to a relative Path,
+    treating '/' as a collection separator and sanitizing each component."""
+
+    def test_plain_name(self):
+        assert series_to_path("Series001") == Path("Series001")
+
+    def test_single_collection(self):
+        assert series_to_path("Coll A/Series001") == Path("Coll A/Series001")
+
+    def test_nested_collections(self):
+        assert series_to_path("A/B/C/Series001") == Path("A/B/C/Series001")
+
+    def test_sanitizes_each_component(self):
+        # ':' '*' '?' '<' '>' '|' '"' '\\' all become '_' per-component;
+        # '/' remains the separator.
+        assert series_to_path('Coll:bad*/Series?') == Path("Coll_bad_/Series_")
+
+    def test_drops_dotdot_components(self):
+        # '..' must not be allowed to escape the output dir.
+        assert series_to_path("../escape") == Path("escape")
+        assert series_to_path("a/../b") == Path("a/b")
+
+    def test_drops_dot_components(self):
+        assert series_to_path("./Series001") == Path("Series001")
+
+    def test_drops_empty_components(self):
+        assert series_to_path("/leading") == Path("leading")
+        assert series_to_path("a//b") == Path("a/b")
+
+    def test_all_components_dropped_yields_placeholder(self):
+        # Pathological input should still produce a usable path, not an error.
+        assert series_to_path("../..") == Path("_")
+        assert series_to_path("/") == Path("_")
 
 
 def test_cli_requires_channels():
