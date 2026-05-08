@@ -41,6 +41,36 @@ def resolve_series_config(
     return base.resolve_for(collection_key(series_name))
 
 
+# Mapping: CLI flag dest name -> field name in collection block.
+_CONFLICT_FIELDS = {
+    "channels": "channels",
+    "background": "background",
+    "zstack": "zstack",
+    "per_slice_norm": "per_slice_norm",
+    "auto_contrast": "auto_contrast_percentiles",
+    "no_metadata": "show_metadata",
+}
+
+
+def detect_conflicts(cli_set: set[str], collections: dict[str, dict]) -> list[str]:
+    """Return human-readable error lines, one per conflicting field."""
+    errors = []
+    for cli_name, block_field in _CONFLICT_FIELDS.items():
+        if cli_name not in cli_set:
+            continue
+        offenders = sorted(
+            key for key, block in collections.items()
+            if isinstance(block, dict) and block_field in block
+        )
+        if offenders:
+            errors.append(
+                f"Field '{block_field}' is set both via --{cli_name.replace('_', '-')} "
+                f"and in collections: {', '.join(repr(k) for k in offenders)}. "
+                f"Remove one source."
+            )
+    return errors
+
+
 def collection_key(series_name: str) -> str:
     """Return the collection portion of a series name (everything before the
     last '/'). Bare series with no '/' return ''."""
@@ -280,15 +310,6 @@ def figures(
     """
     input_path = Path(input_file).expanduser()
 
-    # Validate input file
-    if not input_path.exists():
-        click.echo(f"Error: File not found: {input_file}", err=True)
-        sys.exit(1)
-
-    if not input_path.suffix.lower() == ".lif":
-        click.echo(f"Error: Not a LIF file: {input_file}", err=True)
-        sys.exit(1)
-
     output_path = resolve_output(output, input_path)
 
     # Validate and normalize zstack mode
@@ -323,6 +344,21 @@ def figures(
                 click.echo("Expected format: LOW,HIGH (e.g., '0.5,99.5')", err=True)
                 sys.exit(1)
 
+    # Detect CLI/YAML conflicts: a field set both via CLI and any
+    # per-collection block is an error.
+    ctx = click.get_current_context()
+
+    def was_provided(name: str) -> bool:
+        src = ctx.get_parameter_source(name)
+        return src is not None and src.name != "DEFAULT"
+
+    cli_set = {name for name in _CONFLICT_FIELDS if was_provided(name)}
+    errors = detect_conflicts(cli_set, cfg.collections)
+    if errors:
+        for line in errors:
+            click.echo(f"Error: {line}", err=True)
+        sys.exit(1)
+
     # Apply CLI flag overrides to the base Config. Channels and background use
     # Click default=None, so `is not None` reliably signals user intent.
     # zstack, per_slice_norm, and show_metadata still flow through local
@@ -332,6 +368,16 @@ def figures(
         cfg.channels = [c.strip() for c in channels.split(",") if c.strip()]
     if background is not None:
         cfg.background = background
+
+    # Validate input file (after conflict detection, which only depends on
+    # YAML content, so config errors surface even when the LIF is missing).
+    if not input_path.exists():
+        click.echo(f"Error: File not found: {input_file}", err=True)
+        sys.exit(1)
+
+    if not input_path.suffix.lower() == ".lif":
+        click.echo(f"Error: Not a LIF file: {input_file}", err=True)
+        sys.exit(1)
 
     # Get series to process
     all_series = list_series(input_path)

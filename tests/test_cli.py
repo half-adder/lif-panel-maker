@@ -213,6 +213,58 @@ def test_cli_default_invocation_still_works():
     assert "not found" in result.output.lower() or "exist" in result.output.lower()
 
 
+def test_cli_conflict_on_channels(tmp_path):
+    """--channels on CLI + channels in any collection block → error."""
+    cfg = tmp_path / "lif-figure.yaml"
+    cfg.write_text(
+        'collections:\n'
+        '  "1":\n'
+        '    channels: "DAPI,ALFA,FLAG"\n'
+    )
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["nonexistent.lif", "--channels", "DAPI,GFP", "--config", str(cfg)],
+    )
+    assert result.exit_code != 0
+    assert "channels" in result.output.lower()
+    assert "1" in result.output  # offending collection key listed
+
+
+def test_cli_conflict_on_background(tmp_path):
+    cfg = tmp_path / "lif-figure.yaml"
+    cfg.write_text(
+        'collections:\n'
+        '  "exp":\n'
+        '    background: "white"\n'
+    )
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["nonexistent.lif", "--background", "black", "--config", str(cfg),
+         "--channels", "DAPI"],
+    )
+    assert result.exit_code != 0
+    assert "background" in result.output.lower()
+
+
+def test_cli_no_conflict_when_only_collection_sets_field(tmp_path):
+    """Per-collection field WITHOUT a CLI counterpart should not error."""
+    cfg = tmp_path / "lif-figure.yaml"
+    cfg.write_text(
+        'collections:\n'
+        '  "1":\n'
+        '    channels: "DAPI,ALFA"\n'
+    )
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["nonexistent.lif", "--config", str(cfg)],
+    )
+    # Should fail at file-not-found, not at conflict.
+    assert "conflict" not in result.output.lower()
+
+
 class TestParseSeriesIndices:
     """Tests for parse_series_indices function."""
 
