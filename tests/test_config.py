@@ -48,3 +48,28 @@ background: white
     assert config.dpi == 150
     assert config.background == "white"
     assert config.get_color("DAPI", 0) == "cyan"
+
+
+def test_config_channels_default_none():
+    """Config.channels defaults to None (unset)."""
+    assert Config().channels is None
+
+
+def test_load_config_parses_channels(tmp_path):
+    """load_config parses channels as comma-separated string -> list[str]."""
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text('channels: "DAPI,GFP,mCherry"\n')
+
+    cfg = load_config(config_file)
+
+    assert cfg.channels == ["DAPI", "GFP", "mCherry"]
+
+
+def test_load_config_parses_channels_list(tmp_path):
+    """load_config also accepts channels as a YAML list."""
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("channels:\n  - DAPI\n  - GFP\n")
+
+    cfg = load_config(config_file)
+
+    assert cfg.channels == ["DAPI", "GFP"]

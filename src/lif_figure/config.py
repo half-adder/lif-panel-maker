@@ -24,6 +24,7 @@ class Config:
     scale_bar_height: int = 4
     background: str = "black"
     auto_contrast_percentiles: Optional[tuple[float, float]] = None
+    channels: Optional[list[str]] = None
 
     def get_color(self, channel_name: str, index: int) -> str:
         """Get color for a channel, checking overrides first."""
@@ -54,6 +55,14 @@ def load_config(config_path: Optional[Path]) -> Config:
         if isinstance(pct, list) and len(pct) == 2:
             auto_contrast_percentiles = (float(pct[0]), float(pct[1]))
 
+    channels_raw = data.get("channels")
+    if isinstance(channels_raw, str):
+        channels = [c.strip() for c in channels_raw.split(",") if c.strip()]
+    elif isinstance(channels_raw, list):
+        channels = [str(c).strip() for c in channels_raw]
+    else:
+        channels = None
+
     return Config(
         color_overrides=color_overrides,
         dpi=data.get("dpi", 300),
@@ -61,4 +70,5 @@ def load_config(config_path: Optional[Path]) -> Config:
         scale_bar_height=data.get("scale_bar_height", 4),
         background=data.get("background", "black"),
         auto_contrast_percentiles=auto_contrast_percentiles,
+        channels=channels,
     )
