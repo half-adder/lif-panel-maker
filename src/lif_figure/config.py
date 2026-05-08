@@ -28,6 +28,7 @@ class Config:
     zstack: Optional[str] = None
     per_slice_norm: Optional[bool] = None
     show_metadata: Optional[bool] = None
+    collections: dict[str, dict] = field(default_factory=dict)
 
     def get_color(self, channel_name: str, index: int) -> str:
         """Get color for a channel, checking overrides first."""
@@ -66,6 +67,10 @@ def load_config(config_path: Optional[Path]) -> Config:
     else:
         channels = None
 
+    collections_raw = data.get("collections", {}) or {}
+    if not isinstance(collections_raw, dict):
+        raise ValueError("'collections' must be a mapping")
+
     return Config(
         color_overrides=color_overrides,
         dpi=data.get("dpi", 300),
@@ -77,4 +82,5 @@ def load_config(config_path: Optional[Path]) -> Config:
         zstack=data.get("zstack"),
         per_slice_norm=data.get("per_slice_norm"),
         show_metadata=data.get("show_metadata"),
+        collections=collections_raw,
     )

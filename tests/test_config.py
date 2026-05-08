@@ -96,3 +96,26 @@ def test_load_config_parses_overridable_fields(tmp_path):
     assert cfg.zstack == "max"
     assert cfg.per_slice_norm is True
     assert cfg.show_metadata is False
+
+
+def test_config_collections_default_empty():
+    assert Config().collections == {}
+
+
+def test_load_config_parses_collections_block(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(
+        'collections:\n'
+        '  "1":\n'
+        '    channels: "DAPI,ALFA,H4K20me1"\n'
+        '  "2":\n'
+        '    channels: "DAPI,ALFA,FLAG"\n'
+        '    background: "white"\n'
+    )
+
+    cfg = load_config(config_file)
+
+    assert cfg.collections == {
+        "1": {"channels": "DAPI,ALFA,H4K20me1"},
+        "2": {"channels": "DAPI,ALFA,FLAG", "background": "white"},
+    }
