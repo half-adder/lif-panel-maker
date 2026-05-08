@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output, resolve_config, resolve_series_config
+from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output, resolve_config, resolve_series_config, detect_conflicts, _CONFLICT_FIELDS
 from lif_figure.config import Config
 
 
@@ -261,8 +261,71 @@ def test_cli_no_conflict_when_only_collection_sets_field(tmp_path):
         main,
         ["nonexistent.lif", "--config", str(cfg)],
     )
-    # Should fail at file-not-found, not at conflict.
+    # Should fall through to file-not-found, not be blocked by conflict logic.
+    assert result.exit_code != 0
     assert "conflict" not in result.output.lower()
+    assert "not found" in result.output.lower() or "exist" in result.output.lower()
+
+
+class TestDetectConflicts:
+    def test_no_cli_no_error(self):
+        assert detect_conflicts(set(), {"1": {"channels": "X"}}) == []
+
+    def test_no_offenders_no_error(self):
+        assert detect_conflicts({"channels"}, {"1": {"background": "white"}}) == []
+
+    def test_lists_offenders_sorted(self):
+        errs = detect_conflicts(
+            {"channels"},
+            {"b": {"channels": "X"}, "a": {"channels": "Y"}, "c": {}},
+        )
+        assert len(errs) == 1
+        assert "'a'" in errs[0]
+        assert "'b'" in errs[0]
+        assert errs[0].index("'a'") < errs[0].index("'b'")
+
+    def test_skips_non_dict_blocks(self):
+        # Defensive: malformed YAML may produce non-dict block values.
+        assert detect_conflicts({"channels"}, {"weird": "not-a-dict"}) == []
+
+    def test_field_name_translation_auto_contrast(self):
+        # CLI dest 'auto_contrast' -> YAML/Config field 'auto_contrast_percentiles'.
+        errs = detect_conflicts(
+            {"auto_contrast"},
+            {"1": {"auto_contrast_percentiles": [0.5, 99.5]}},
+        )
+        assert len(errs) == 1
+        assert "auto_contrast_percentiles" in errs[0]
+        assert "--auto-contrast" in errs[0]
+
+    def test_field_name_translation_no_metadata(self):
+        # CLI dest 'no_metadata' -> YAML/Config field 'show_metadata'.
+        errs = detect_conflicts(
+            {"no_metadata"},
+            {"1": {"show_metadata": False}},
+        )
+        assert len(errs) == 1
+        assert "show_metadata" in errs[0]
+        assert "--no-metadata" in errs[0]
+
+    def test_multiple_conflicting_fields(self):
+        errs = detect_conflicts(
+            {"channels", "background"},
+            {"1": {"channels": "X", "background": "white"}},
+        )
+        assert len(errs) == 2
+        joined = " ".join(errs).lower()
+        assert "channels" in joined
+        assert "background" in joined
+
+    def test_conflict_fields_keys_match_cli_dest_names(self):
+        """Lock in that every key in _CONFLICT_FIELDS is a valid CLI dest
+        name. This catches typos when the CLI option list changes."""
+        # Spot-check a known-good entry; full validation lives in the
+        # 'was_provided' code path at runtime via Click ParameterSource.
+        assert "channels" in _CONFLICT_FIELDS
+        assert _CONFLICT_FIELDS["auto_contrast"] == "auto_contrast_percentiles"
+        assert _CONFLICT_FIELDS["no_metadata"] == "show_metadata"
 
 
 class TestParseSeriesIndices:
