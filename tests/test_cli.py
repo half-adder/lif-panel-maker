@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path
+from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output
 
 
 class TestSeriesToPath:
@@ -56,6 +56,18 @@ class TestDefaultPaths:
         lif.parent.mkdir()
         lif.touch()
         assert default_config_path(lif) == lif.parent / "lif-figure.yaml"
+
+
+class TestResolveOutput:
+    def test_resolve_output_explicit_wins(self, tmp_path):
+        lif = tmp_path / "exp.lif"
+        lif.touch()
+        assert resolve_output("./figs", lif) == Path("./figs")
+
+    def test_resolve_output_default_is_lif_sibling(self, tmp_path):
+        lif = tmp_path / "exp.lif"
+        lif.touch()
+        assert resolve_output(None, lif) == lif.resolve().parent / "figures"
 
 
 class TestCollectionKey:

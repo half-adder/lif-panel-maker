@@ -45,6 +45,10 @@ def default_config_path(lif_path: Path) -> Path:
     return lif_path.resolve().parent / "lif-figure.yaml"
 
 
+def resolve_output(explicit: Optional[str], lif_path: Path) -> Path:
+    return Path(explicit).expanduser() if explicit else default_output_dir(lif_path)
+
+
 def series_to_path(series_name: str) -> Path:
     """Convert a series name to a relative Path.
 
@@ -185,9 +189,9 @@ def main() -> None:
 )
 @click.option(
     "--output", "-o",
-    default="./figures",
+    default=None,
     type=click.Path(),
-    help="Output directory (default: ./figures)",
+    help="Output directory (default: <lif-dir>/figures)",
 )
 @click.option(
     "--zstack", "-z",
@@ -243,7 +247,6 @@ def figures(
     Each series produces a PDF with grayscale channel panels and a color merge.
     """
     input_path = Path(input_file).expanduser()
-    output_path = Path(output).expanduser()
     config_path = Path(config).expanduser() if config else None
 
     # Validate input file
@@ -254,6 +257,8 @@ def figures(
     if not input_path.suffix.lower() == ".lif":
         click.echo(f"Error: Not a LIF file: {input_file}", err=True)
         sys.exit(1)
+
+    output_path = resolve_output(output, input_path)
 
     # Validate and normalize zstack mode
     valid_modes = ["max", "frames", "rows"]
@@ -269,14 +274,15 @@ def figures(
     # Parse channel names
     channel_names = [c.strip() for c in channels.split(",")]
 
-    # Load config
-    cfg = load_config(config_path)
-
-    # Auto-detect config in current directory
+    # Resolve config: explicit --config > <lif-dir>/lif-figure.yaml > ./lif-figure.yaml > none
     if config_path is None:
-        auto_config = Path("lif-figure.yaml")
-        if auto_config.exists():
-            cfg = load_config(auto_config)
+        sibling = default_config_path(input_path)
+        cwd_default = Path("lif-figure.yaml")
+        if sibling.exists():
+            config_path = sibling
+        elif cwd_default.exists():
+            config_path = cwd_default
+    cfg = load_config(config_path)
 
     # Handle auto-contrast flag
     if auto_contrast is not None:
