@@ -138,13 +138,20 @@ class TestCollectionKey:
         assert collection_key("A/") == "A"
 
 
-def test_cli_requires_channels():
-    """CLI should error without --channels flag."""
-    runner = CliRunner()
-    result = runner.invoke(main, ["nonexistent.lif"])
+def test_cli_channels_optional_when_provided_via_config(tmp_path):
+    """If channels is in YAML, the CLI doesn't require --channels."""
+    cfg = tmp_path / "lif-figure.yaml"
+    cfg.write_text('channels: "DAPI,GFP"\n')
 
-    assert result.exit_code != 0
-    assert "channels" in result.output.lower() or "required" in result.output.lower()
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["nonexistent.lif", "--config", str(cfg)],
+    )
+
+    # Should fail at "file not found", NOT at "missing --channels".
+    assert "Missing option" not in result.output
+    assert "not found" in result.output.lower() or "exist" in result.output.lower()
 
 
 def test_cli_requires_lif_file():

@@ -194,7 +194,7 @@ def main() -> None:
 @click.argument("input_file", type=click.Path(exists=False))
 @click.option(
     "--channels", "-c",
-    required=True,
+    default=None,
     help="Channel names, comma-separated (e.g., 'DAPI,GFP,mCherry')",
 )
 @click.option(
