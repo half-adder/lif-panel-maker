@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output, resolve_config, resolve_series_config, detect_conflicts, _CONFLICT_FIELDS
+from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output, resolve_config, resolve_series_config, detect_conflicts, _CONFLICT_FIELDS, unused_collection_keys
 from lif_figure.config import Config
 
 
@@ -150,6 +150,18 @@ class TestCollectionKey:
         # Defensive: should treat 'A/' as collection 'A' with empty leaf,
         # but per the design dirname semantics, returns 'A'.
         assert collection_key("A/") == "A"
+
+
+def test_unused_collection_keys_returns_empty_when_all_used():
+    series = ["1/A", "1/B", "2/C"]
+    cfg = Config(collections={"1": {}, "2": {}})
+    assert unused_collection_keys(series, cfg) == []
+
+
+def test_unused_collection_keys_lists_orphans():
+    series = ["1/A"]
+    cfg = Config(collections={"1": {}, "2": {}, "3": {}})
+    assert unused_collection_keys(series, cfg) == ["2", "3"]
 
 
 def test_cli_channels_optional_when_provided_via_config(tmp_path):

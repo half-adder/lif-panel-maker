@@ -79,6 +79,14 @@ def collection_key(series_name: str) -> str:
     return series_name.rsplit("/", 1)[0]
 
 
+def unused_collection_keys(series_names: list[str], cfg: Config) -> list[str]:
+    """Return sorted list of collection keys defined in cfg but unused by any
+    series. A config may be shared across multiple LIFs, so unused keys warn
+    rather than error."""
+    used = {collection_key(s) for s in series_names}
+    return sorted(k for k in cfg.collections if k not in used)
+
+
 def default_output_dir(lif_path: Path) -> Path:
     return lif_path.resolve().parent / "figures"
 
@@ -408,6 +416,14 @@ def figures(
 
     # Create output directory
     output_path.mkdir(parents=True, exist_ok=True)
+
+    unused = unused_collection_keys(series_names, cfg)
+    if unused:
+        click.echo(
+            f"Warning: collection keys with no matching series: "
+            f"{', '.join(repr(k) for k in unused)}",
+            err=True,
+        )
 
     click.echo(f"Processing {input_path.name}")
 
