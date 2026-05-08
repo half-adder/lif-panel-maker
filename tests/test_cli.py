@@ -105,6 +105,22 @@ def test_cli_help():
     assert "zstack" in result.output
 
 
+def test_cli_has_init_subcommand():
+    runner = CliRunner()
+    result = runner.invoke(main, ["init", "--help"])
+    assert result.exit_code == 0
+    assert "init" in result.output.lower()
+
+
+def test_cli_default_invocation_still_works():
+    """`lif-figure FILE --channels X` (no subcommand) still routes to
+    figure generation, raising the standard 'file not found' error."""
+    runner = CliRunner()
+    result = runner.invoke(main, ["nonexistent.lif", "--channels", "DAPI"])
+    assert result.exit_code != 0
+    assert "not found" in result.output.lower() or "exist" in result.output.lower()
+
+
 class TestParseSeriesIndices:
     """Tests for parse_series_indices function."""
 

@@ -13,6 +13,32 @@ from lif_figure.reader import list_series, read_series, extract_series_metadata,
 from lif_figure.figure import build_figure, build_rows_figure, compute_normalization_ranges
 
 
+class DefaultGroup(click.Group):
+    """Group that routes unrecognized first args to a default subcommand.
+
+    ``lif-figure foo.lif --channels X`` falls through to the ``figures``
+    command; ``lif-figure init foo.lif`` routes normally."""
+
+    default_command: str = "figures"
+
+    def resolve_command(self, ctx, args):
+        try:
+            return super().resolve_command(ctx, args)
+        except click.UsageError:
+            args.insert(0, self.default_command)
+            return super().resolve_command(ctx, args)
+
+    def parse_args(self, ctx, args):
+        # If the first arg isn't a known subcommand, delegate the entire
+        # invocation (including --help and other flags) to the default
+        # command so that pre-existing CLI usage like
+        # ``lif-figure FILE --channels X`` and ``lif-figure --help`` keep
+        # working.
+        if args and args[0] not in self.commands:
+            args.insert(0, self.default_command)
+        return super().parse_args(ctx, args)
+
+
 def collection_key(series_name: str) -> str:
     """Return the collection portion of a series name (everything before the
     last '/'). Bare series with no '/' return ''."""
@@ -145,7 +171,12 @@ def parse_series_indices(spec: str, max_index: int) -> list[int]:
     return sorted(indices)
 
 
-@click.command()
+@click.group(cls=DefaultGroup)
+def main() -> None:
+    """Generate publication-ready figure panels from LIF files."""
+
+
+@main.command(name="figures")
 @click.argument("input_file", type=click.Path(exists=False))
 @click.option(
     "--channels", "-c",
@@ -204,7 +235,7 @@ def parse_series_indices(spec: str, max_index: int) -> list[int]:
     default=None,
     help="Background color: black, white, transparent, or any color name/hex (default: black)",
 )
-def main(
+def figures(
     input_file: str,
     channels: str,
     series: Optional[str],
@@ -403,6 +434,17 @@ def main(
             continue
 
     click.echo(f"Done. Figures saved to {output_path}/")
+
+
+@main.command(name="init")
+@click.argument("input_file", type=click.Path(exists=True))
+@click.option("-o", "--output", type=click.Path(), default=None,
+              help="Output YAML path (default: <lif-dir>/lif-figure.yaml)")
+@click.option("--force", is_flag=True, default=False,
+              help="Overwrite if the output file already exists")
+def init_cmd(input_file: str, output: Optional[str], force: bool) -> None:
+    """Scaffold a lif-figure.yaml from a LIF file."""
+    raise NotImplementedError("init implemented in Task 12")
 
 
 if __name__ == "__main__":
