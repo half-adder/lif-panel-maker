@@ -3,7 +3,7 @@
 import re
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import click
 import matplotlib.pyplot as plt
@@ -52,7 +52,7 @@ _CONFLICT_FIELDS = {
 }
 
 
-def detect_conflicts(cli_set: set[str], collections: dict[str, dict]) -> list[str]:
+def detect_conflicts(cli_set: set[str], collections: dict[str, Any]) -> list[str]:
     """Return human-readable error lines, one per conflicting field."""
     errors = []
     for cli_name, block_field in _CONFLICT_FIELDS.items():
