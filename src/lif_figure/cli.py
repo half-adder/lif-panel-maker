@@ -21,6 +21,14 @@ def collection_key(series_name: str) -> str:
     return series_name.rsplit("/", 1)[0]
 
 
+def default_output_dir(lif_path: Path) -> Path:
+    return lif_path.resolve().parent / "figures"
+
+
+def default_config_path(lif_path: Path) -> Path:
+    return lif_path.resolve().parent / "lif-figure.yaml"
+
+
 def series_to_path(series_name: str) -> Path:
     """Convert a series name to a relative Path.
 

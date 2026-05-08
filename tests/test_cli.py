@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key
+from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path
 
 
 class TestSeriesToPath:
@@ -42,6 +42,20 @@ class TestSeriesToPath:
         # Pathological input should still produce a usable path, not an error.
         assert series_to_path("../..") == Path("_")
         assert series_to_path("/") == Path("_")
+
+
+class TestDefaultPaths:
+    def test_default_output_is_sibling_figures(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        assert default_output_dir(lif) == lif.parent / "figures"
+
+    def test_default_config_is_sibling_yaml(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        assert default_config_path(lif) == lif.parent / "lif-figure.yaml"
 
 
 class TestCollectionKey:
