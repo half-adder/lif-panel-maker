@@ -1,6 +1,7 @@
 """Tests for CLI module."""
 
 from pathlib import Path
+from types import SimpleNamespace as _SimpleDims
 
 import pytest
 from click.testing import CliRunner
@@ -613,4 +614,68 @@ def test_cli_max_memory_fraction_flag_parses(tmp_path):
     # error on flag parsing.
     assert "Missing option" not in result.output
     assert "not found" in result.output.lower() or "exist" in result.output.lower()
+
+
+def test_skips_series_when_predicted_exceeds_budget(tmp_path, monkeypatch):
+    """A series whose predicted size > fraction × available RAM is skipped."""
+    import numpy as np
+    from lif_figure import cli
+
+    lif = tmp_path / "exp.lif"
+    lif.touch()
+    cfg_path = tmp_path / "lif-figure.yaml"
+    cfg_path.write_text(
+        'channels: "DAPI,Ch1"\n'
+        # Set a very low fraction so the prediction always exceeds the budget.
+        'max_memory_fraction: 0.0000001\n'
+    )
+
+    monkeypatch.setattr(cli, "list_series", lambda p: ["Series001"])
+    # Stub LifFile so the figures path can open the empty .lif fixture.
+    fake_info = {
+        "name": "Series001",
+        "channels": 2,
+        "dims": _SimpleDims(z=10, x=2048, y=2048),
+        "bit_depth": [16],
+    }
+    monkeypatch.setattr(cli, "LifFile",
+        lambda path: type("Fake", (), {"image_list": [fake_info]})())
+
+    runner = CliRunner()
+    result = runner.invoke(main, [str(lif), "--no-metadata"])
+    assert result.exit_code == 0, result.output
+    assert "[SKIP: predicted" in result.output
+    assert "GB exceeds" in result.output
+
+
+def test_runs_normally_when_within_budget(tmp_path, monkeypatch):
+    """A series within budget proceeds (and we don't see the SKIP message)."""
+    import numpy as np
+    from lif_figure import cli
+
+    lif = tmp_path / "exp.lif"
+    lif.touch()
+    cfg_path = tmp_path / "lif-figure.yaml"
+    cfg_path.write_text(
+        'channels: "DAPI,Ch1"\n'
+        # Default fraction (0.75) easily covers a tiny synthetic stack.
+    )
+
+    fake_info = {
+        "name": "Series001",
+        "channels": 2,
+        "dims": _SimpleDims(z=2, x=8, y=8),
+        "bit_depth": [16],
+    }
+    monkeypatch.setattr(cli, "list_series", lambda p: ["Series001"])
+    monkeypatch.setattr(cli, "LifFile",
+        lambda path: type("Fake", (), {"image_list": [fake_info]})())
+    fake_data = np.zeros((2, 8, 8), dtype=np.uint16)
+    monkeypatch.setattr(cli, "read_series",
+        lambda path, name, zstack: (fake_data, 1.0, None))
+
+    runner = CliRunner()
+    result = runner.invoke(main, [str(lif), "--no-metadata"])
+    assert result.exit_code == 0, result.output
+    assert "[SKIP: predicted" not in result.output
 

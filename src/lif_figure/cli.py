@@ -8,9 +8,16 @@ from typing import Any, Optional
 
 import click
 import matplotlib.pyplot as plt
+import psutil
 
 from lif_figure.config import Config, load_config, DEFAULT_AUTO_CONTRAST_PERCENTILES
-from lif_figure.reader import list_series, read_series, extract_series_metadata, LifFile
+from lif_figure.reader import (
+    list_series,
+    read_series,
+    extract_series_metadata,
+    predict_series_bytes,
+    LifFile,
+)
 from lif_figure.figure import build_figure, build_rows_figure, compute_normalization_ranges
 from lif_figure.init import collection_key, read_channel_counts, scaffold_yaml
 
@@ -464,6 +471,12 @@ def figures(
     lif = LifFile(str(input_path))
     show_metadata = not no_metadata
 
+    # Build name -> info map for the per-series memory budget check.
+    info_by_name = {
+        info.get("name", f"Series {idx}"): info
+        for idx, info in enumerate(getattr(lif, "image_list", []) or [])
+    }
+
     # Process each series
     for i, series_name in enumerate(series_names, 1):
         click.echo(f"  Series {i} of {len(series_names)}: \"{series_name}\"", nl=False)
@@ -476,6 +489,21 @@ def figures(
                 )
                 continue
             channel_names = series_cfg.channels
+
+            # Memory-budget check: predict in-RAM cost and skip if it
+            # exceeds the configured fraction of currently-available RAM.
+            info = info_by_name.get(series_name)
+            if info is not None:
+                predicted = predict_series_bytes(info, zstack.split(":")[0])
+                available = psutil.virtual_memory().available
+                budget = int(available * cfg.max_memory_fraction)
+                if predicted > budget:
+                    click.echo(
+                        f" [SKIP: predicted {predicted / 1e9:.1f} GB exceeds "
+                        f"{int(cfg.max_memory_fraction * 100)}% of available RAM "
+                        f"({available / 1e9:.1f} GB)]"
+                    )
+                    continue
 
             data, pixel_size_um, z_pixel_size_um = read_series(input_path, series_name, zstack)
 
