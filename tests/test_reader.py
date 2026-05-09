@@ -1,11 +1,48 @@
 """Tests for LIF reader module."""
 
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
 import numpy as np
 
+from lif_figure import reader
 from lif_figure.reader import (
     apply_max_projection,
     parse_zstack_mode,
+    read_series,
 )
+
+
+def _make_mock_lif(stack: np.ndarray, series_name: str = "Series001"):
+    """Build a mocked LifFile whose get_image returns frames from `stack`.
+
+    `stack` has shape (Z, C, H, W).
+    """
+    n_z, n_c, h, w = stack.shape
+
+    dims = MagicMock()
+    dims.z = n_z
+
+    info = {
+        "name": series_name,
+        "channels": n_c,
+        "dims": dims,
+        "scale": (2.0, 2.0, 2.0),  # arbitrary; yields 0.5 um/pixel
+    }
+
+    image = MagicMock()
+
+    def get_frame(z=0, t=0, c=0):
+        # Returned object is wrapped in np.array() by the reader.
+        return stack[z, c]
+
+    image.get_frame.side_effect = get_frame
+
+    lif = MagicMock()
+    lif.image_list = [info]
+    lif.get_image.return_value = image
+
+    return lif
 
 
 def test_parse_zstack_mode_max():
@@ -70,3 +107,90 @@ def test_apply_max_projection_with_range():
     # Max of z=1 and z=2 only
     assert result.shape == (1, 2, 2)
     np.testing.assert_array_equal(result[0], [[5, 5], [5, 5]])
+
+
+def test_read_series_max_streaming_parity():
+    """read_series in 'max' mode equals np.max over the full stack."""
+    rng = np.random.default_rng(seed=42)
+    stack = rng.integers(0, 1000, size=(8, 3, 16, 16), dtype=np.uint16)
+
+    lif = _make_mock_lif(stack, "Series001")
+
+    with patch.object(reader, "LifFile", return_value=lif):
+        data, pixel_size, z_pixel_size = read_series(
+            Path("dummy.lif"), "Series001", "max"
+        )
+
+    expected = np.max(stack, axis=0)
+    np.testing.assert_array_equal(data, expected)
+    assert data.shape == (3, 16, 16)
+    assert pixel_size == 0.5
+    assert z_pixel_size == 0.5
+
+
+def test_read_series_max_streaming_with_z_range():
+    """read_series 'max:start-end' should match np.max over that subrange."""
+    rng = np.random.default_rng(seed=7)
+    stack = rng.integers(0, 1000, size=(20, 2, 8, 8), dtype=np.uint16)
+
+    lif = _make_mock_lif(stack, "Series001")
+
+    with patch.object(reader, "LifFile", return_value=lif):
+        data, _, _ = read_series(Path("dummy.lif"), "Series001", "max:5-15")
+
+    expected = np.max(stack[5:16], axis=0)
+    np.testing.assert_array_equal(data, expected)
+
+
+def test_read_series_max_uses_streaming_not_apply_max_projection():
+    """Spy: max-mode read_series must take the streaming path.
+
+    Streaming uses np.maximum(..., out=acc) to fold one slice at a time
+    instead of building a (Z, C, H, W) array and calling apply_max_projection.
+    """
+    stack = np.arange(4 * 2 * 4 * 4, dtype=np.uint16).reshape(4, 2, 4, 4)
+
+    lif = _make_mock_lif(stack, "Series001")
+
+    with patch.object(reader, "LifFile", return_value=lif), \
+         patch.object(reader, "apply_max_projection") as spy_apply:
+        read_series(Path("dummy.lif"), "Series001", "max")
+
+    # The streaming path must NOT call apply_max_projection.
+    spy_apply.assert_not_called()
+
+
+def test_read_series_max_calls_np_maximum_with_out():
+    """Spy: streaming uses np.maximum(out=acc) for in-place folding."""
+    stack = np.arange(5 * 2 * 4 * 4, dtype=np.uint16).reshape(5, 2, 4, 4)
+
+    lif = _make_mock_lif(stack, "Series001")
+
+    real_maximum = np.maximum
+    out_call_count = 0
+
+    def spy_maximum(*args, **kwargs):
+        nonlocal out_call_count
+        if "out" in kwargs and kwargs["out"] is not None:
+            out_call_count += 1
+        return real_maximum(*args, **kwargs)
+
+    with patch.object(reader, "LifFile", return_value=lif), \
+         patch.object(reader.np, "maximum", side_effect=spy_maximum):
+        read_series(Path("dummy.lif"), "Series001", "max")
+
+    # With Z=5, streaming initializes with z=0 then folds 4 more slices.
+    assert out_call_count == 4
+
+
+def test_read_series_frames_mode_unchanged():
+    """frames mode should still return (Z, C, H, W) via the original path."""
+    stack = np.arange(3 * 2 * 4 * 4, dtype=np.uint16).reshape(3, 2, 4, 4)
+
+    lif = _make_mock_lif(stack, "Series001")
+
+    with patch.object(reader, "LifFile", return_value=lif):
+        data, _, _ = read_series(Path("dummy.lif"), "Series001", "frames")
+
+    assert data.shape == (3, 2, 4, 4)
+    np.testing.assert_array_equal(data, stack)

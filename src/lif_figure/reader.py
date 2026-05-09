@@ -201,6 +201,7 @@ def parse_zstack_mode(mode_str: str) -> tuple[str, Optional[tuple[int, int]]]:
     return (mode_str, None)
 
 
+# read_series streams instead; apply_max_projection remains for any external use.
 def apply_max_projection(
     data: np.ndarray,
     z_range: Optional[tuple[int, int]] = None
@@ -219,6 +220,49 @@ def apply_max_projection(
         data = data[start:end + 1]
 
     return np.max(data, axis=0)
+
+
+def _streaming_max(
+    image,
+    n_z: int,
+    n_c: int,
+    z_range: Optional[tuple[int, int]] = None,
+) -> np.ndarray:
+    """Fold max projection over Z one slice at a time.
+
+    Peak memory is 2 x C x H x W (accumulator plus current slice) instead of
+    Z x C x H x W. np.maximum(..., out=acc) updates the accumulator in-place
+    with no per-slice allocation.
+
+    Args:
+        image: readlif image object exposing get_frame(z, t, c).
+        n_z: Total number of Z slices in the series.
+        n_c: Number of channels.
+        z_range: Optional inclusive (start, end) Z range.
+
+    Returns:
+        Array with shape (C, H, W).
+    """
+    if z_range is not None:
+        z_indices = range(z_range[0], z_range[1] + 1)
+    else:
+        z_indices = range(n_z)
+
+    acc: Optional[np.ndarray] = None
+    for z in z_indices:
+        slice_data = np.stack(
+            [np.array(image.get_frame(z=z, t=0, c=c)) for c in range(n_c)],
+            axis=0,
+        )
+        if acc is None:
+            acc = slice_data.copy()
+        else:
+            np.maximum(acc, slice_data, out=acc)
+
+    if acc is None:
+        # Defensive: should only hit this if z_range is empty.
+        raise ValueError("No Z slices to project")
+    return acc
 
 
 def list_series(path: Path) -> list[str]:
@@ -276,7 +320,13 @@ def read_series(
     pixel_size_um = 1.0 / scale_info[0] if scale_info and scale_info[0] else None
     z_pixel_size_um = 1.0 / scale_info[2] if scale_info and len(scale_info) > 2 and scale_info[2] else None
 
-    # Read all frames
+    # Stream max projection one slice at a time to bound peak memory at
+    # 2 x C x H x W instead of Z x C x H x W.
+    if mode == "max":
+        data = _streaming_max(image, n_z, n_channels, z_range)
+        return data, pixel_size_um, z_pixel_size_um
+
+    # Read all frames for frames/rows modes (genuinely need every slice).
     frames = []
     for z in range(n_z):
         channel_data = []
@@ -296,12 +346,8 @@ def read_series(
     if not frames:
         raise ValueError(f"Could not read any frames from series '{series_name}'")
 
-    # Stack Z frames: shape (Z, C, H, W)
+    # Stack Z frames: shape (Z, C, H, W). For 'frames' and 'rows' modes
+    # we keep the full Z dimension; max mode returned earlier via streaming.
     data = np.stack(frames, axis=0) if len(frames) > 1 else frames[0][np.newaxis, ...]
-
-    # Apply Z-stack processing
-    if mode == "max":
-        data = apply_max_projection(data, z_range)
-    # For 'frames' and 'rows', keep full (Z, C, H, W) shape
 
     return data, pixel_size_um, z_pixel_size_um
