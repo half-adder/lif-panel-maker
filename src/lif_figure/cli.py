@@ -2,15 +2,138 @@
 
 import re
 import sys
+from datetime import date
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import click
 import matplotlib.pyplot as plt
 
-from lif_figure.config import load_config, DEFAULT_AUTO_CONTRAST_PERCENTILES
+from lif_figure.config import Config, load_config, DEFAULT_AUTO_CONTRAST_PERCENTILES
 from lif_figure.reader import list_series, read_series, extract_series_metadata, LifFile
 from lif_figure.figure import build_figure, build_rows_figure, compute_normalization_ranges
+from lif_figure.init import scaffold_yaml
+
+
+def read_channel_counts(lif_path: Path, series_names: list[str]) -> list[int]:
+    """Return channel count for each named series, in order.
+
+    Names mirror list_series' fallback for unnamed image_list entries
+    (``info.get("name", f"Series {i}")``) so that synthetic names round-trip
+    correctly.
+    """
+    lif = LifFile(str(lif_path))
+    name_to_count: dict[str, int] = {}
+    for i, info in enumerate(lif.image_list):
+        name = info.get("name", f"Series {i}")
+        name_to_count[name] = info.get("channels", 1)
+    return [name_to_count[name] for name in series_names]
+
+
+class DefaultGroup(click.Group):
+    """Group that routes unrecognized first args to a default subcommand.
+
+    ``lif-figure foo.lif --channels X`` falls through to the ``figures``
+    command; ``lif-figure init foo.lif`` routes normally."""
+
+    default_command: str = "figures"
+
+    def resolve_command(self, ctx, args):
+        try:
+            return super().resolve_command(ctx, args)
+        except click.UsageError:
+            args.insert(0, self.default_command)
+            return super().resolve_command(ctx, args)
+
+
+def resolve_series_config(
+    base: Config,
+    series_name: str,
+    cli_overrides: dict,
+) -> Config:
+    """Return the effective Config for one series.
+
+    cli_overrides come from CLI flags (already-applied to base). This
+    function applies the per-collection block on top."""
+    return base.resolve_for(collection_key(series_name))
+
+
+# Mapping: CLI flag dest name -> field name in collection block.
+_CONFLICT_FIELDS = {
+    "channels": "channels",
+    "background": "background",
+    "zstack": "zstack",
+    "per_slice_norm": "per_slice_norm",
+    "auto_contrast": "auto_contrast_percentiles",
+    "no_metadata": "show_metadata",
+}
+
+
+def detect_conflicts(cli_set: set[str], collections: dict[str, Any]) -> list[str]:
+    """Return human-readable error lines, one per conflicting field."""
+    errors = []
+    for cli_name, block_field in _CONFLICT_FIELDS.items():
+        if cli_name not in cli_set:
+            continue
+        offenders = sorted(
+            key for key, block in collections.items()
+            if isinstance(block, dict) and block_field in block
+        )
+        if offenders:
+            errors.append(
+                f"Field '{block_field}' is set both via --{cli_name.replace('_', '-')} "
+                f"and in collections: {', '.join(repr(k) for k in offenders)}. "
+                f"Remove one source."
+            )
+    return errors
+
+
+def collection_key(series_name: str) -> str:
+    """Return the collection portion of a series name (everything before the
+    last '/'). Bare series with no '/' return ''."""
+    if "/" not in series_name:
+        return ""
+    return series_name.rsplit("/", 1)[0]
+
+
+def unused_collection_keys(series_names: list[str], cfg: Config) -> list[str]:
+    """Return sorted list of collection keys defined in cfg but unused by any
+    series. A config may be shared across multiple LIFs, so unused keys warn
+    rather than error."""
+    used = {collection_key(s) for s in series_names}
+    return sorted(k for k in cfg.collections if k not in used)
+
+
+def default_output_dir(lif_path: Path) -> Path:
+    return lif_path.resolve().parent / "figures"
+
+
+def default_config_path(lif_path: Path) -> Path:
+    return lif_path.resolve().parent / "lif-figure.yaml"
+
+
+def resolve_output(explicit: Optional[str], lif_path: Path) -> Path:
+    return Path(explicit).expanduser() if explicit else default_output_dir(lif_path)
+
+
+def resolve_config(
+    explicit: Optional[str],
+    lif_path: Path,
+    cwd: Optional[Path] = None,
+) -> Optional[Path]:
+    """Resolve which config file to use.
+
+    Precedence: explicit --config > <lif-dir>/lif-figure.yaml > ./lif-figure.yaml > None.
+    """
+    if explicit:
+        return Path(explicit).expanduser()
+    sibling = default_config_path(lif_path)
+    if sibling.exists():
+        return sibling
+    cwd_default = (cwd or Path(".")) / "lif-figure.yaml"
+    if cwd_default.exists():
+        return cwd_default
+    return None
 
 
 def series_to_path(series_name: str) -> Path:
@@ -129,11 +252,16 @@ def parse_series_indices(spec: str, max_index: int) -> list[int]:
     return sorted(indices)
 
 
-@click.command()
+@click.group(cls=DefaultGroup)
+def main() -> None:
+    """Generate publication-ready figure panels from LIF files."""
+
+
+@main.command(name="figures")
 @click.argument("input_file", type=click.Path(exists=False))
 @click.option(
     "--channels", "-c",
-    required=True,
+    default=None,
     help="Channel names, comma-separated (e.g., 'DAPI,GFP,mCherry')",
 )
 @click.option(
@@ -148,9 +276,9 @@ def parse_series_indices(spec: str, max_index: int) -> list[int]:
 )
 @click.option(
     "--output", "-o",
-    default="./figures",
+    default=None,
     type=click.Path(),
-    help="Output directory (default: ./figures)",
+    help="Output directory (default: <lif-dir>/figures)",
 )
 @click.option(
     "--zstack", "-z",
@@ -188,7 +316,7 @@ def parse_series_indices(spec: str, max_index: int) -> list[int]:
     default=None,
     help="Background color: black, white, transparent, or any color name/hex (default: black)",
 )
-def main(
+def figures(
     input_file: str,
     channels: str,
     series: Optional[str],
@@ -205,18 +333,9 @@ def main(
 
     Each series produces a PDF with grayscale channel panels and a color merge.
     """
-    input_path = Path(input_file)
-    output_path = Path(output)
-    config_path = Path(config) if config else None
+    input_path = Path(input_file).expanduser()
 
-    # Validate input file
-    if not input_path.exists():
-        click.echo(f"Error: File not found: {input_file}", err=True)
-        sys.exit(1)
-
-    if not input_path.suffix.lower() == ".lif":
-        click.echo(f"Error: Not a LIF file: {input_file}", err=True)
-        sys.exit(1)
+    output_path = resolve_output(output, input_path)
 
     # Validate and normalize zstack mode
     valid_modes = ["max", "frames", "rows"]
@@ -229,17 +348,8 @@ def main(
         click.echo(f"Valid modes: {', '.join(valid_modes)}, max:START-END", err=True)
         sys.exit(1)
 
-    # Parse channel names
-    channel_names = [c.strip() for c in channels.split(",")]
-
-    # Load config
+    config_path = resolve_config(config, input_path)
     cfg = load_config(config_path)
-
-    # Auto-detect config in current directory
-    if config_path is None:
-        auto_config = Path("lif-figure.yaml")
-        if auto_config.exists():
-            cfg = load_config(auto_config)
 
     # Handle auto-contrast flag
     if auto_contrast is not None:
@@ -259,9 +369,40 @@ def main(
                 click.echo("Expected format: LOW,HIGH (e.g., '0.5,99.5')", err=True)
                 sys.exit(1)
 
-    # Handle background color override
+    # Detect CLI/YAML conflicts: a field set both via CLI and any
+    # per-collection block is an error.
+    ctx = click.get_current_context()
+
+    def was_provided(name: str) -> bool:
+        src = ctx.get_parameter_source(name)
+        return src is not None and src.name != "DEFAULT"
+
+    cli_set = {name for name in _CONFLICT_FIELDS if was_provided(name)}
+    errors = detect_conflicts(cli_set, cfg.collections)
+    if errors:
+        for line in errors:
+            click.echo(f"Error: {line}", err=True)
+        sys.exit(1)
+
+    # Apply CLI flag overrides to the base Config. Channels and background use
+    # Click default=None, so `is not None` reliably signals user intent.
+    # zstack, per_slice_norm, and show_metadata still flow through local
+    # variables in the loop; per-collection wiring lands when those fields
+    # are actually consumed downstream.
+    if channels is not None:
+        cfg.channels = [c.strip() for c in channels.split(",") if c.strip()]
     if background is not None:
         cfg.background = background
+
+    # Validate input file (after conflict detection, which only depends on
+    # YAML content, so config errors surface even when the LIF is missing).
+    if not input_path.exists():
+        click.echo(f"Error: File not found: {input_file}", err=True)
+        sys.exit(1)
+
+    if not input_path.suffix.lower() == ".lif":
+        click.echo(f"Error: Not a LIF file: {input_file}", err=True)
+        sys.exit(1)
 
     # Get series to process
     all_series = list_series(input_path)
@@ -293,6 +434,14 @@ def main(
     # Create output directory
     output_path.mkdir(parents=True, exist_ok=True)
 
+    unused = unused_collection_keys(series_names, cfg)
+    if unused:
+        click.echo(
+            f"Warning: collection keys with no matching series: "
+            f"{', '.join(repr(k) for k in unused)}",
+            err=True,
+        )
+
     click.echo(f"Processing {input_path.name}")
 
     # Open LIF file for metadata extraction
@@ -304,6 +453,15 @@ def main(
         click.echo(f"  Series {i} of {len(series_names)}: \"{series_name}\"", nl=False)
 
         try:
+            series_cfg = resolve_series_config(cfg, series_name, {})
+            if series_cfg.channels is None:
+                click.echo(
+                    f" [SKIP: no channels configured for collection "
+                    f"'{collection_key(series_name)}']"
+                )
+                continue
+            channel_names = series_cfg.channels
+
             data, pixel_size_um, z_pixel_size_um = read_series(input_path, series_name, zstack)
 
             # Extract metadata if needed
@@ -325,13 +483,13 @@ def main(
             if data.ndim == 3:
                 # Single figure (max projection)
                 fig = build_figure(
-                    data, channel_names, cfg, pixel_size_um,
+                    data, channel_names, series_cfg, pixel_size_um,
                     metadata=metadata, show_metadata=show_metadata
                 )
 
                 output_file = output_path / series_to_path(series_name).with_suffix(".pdf")
                 output_file.parent.mkdir(parents=True, exist_ok=True)
-                save_figure(fig, output_file, cfg.background)
+                save_figure(fig, output_file, series_cfg.background)
                 plt.close(fig)
 
                 click.echo(f" → {output_file}")
@@ -345,17 +503,17 @@ def main(
                 norm_ranges = None
                 if not per_slice_norm:
                     norm_ranges = compute_normalization_ranges(
-                        data, cfg.auto_contrast_percentiles
+                        data, series_cfg.auto_contrast_percentiles
                     )
 
                 for z in range(data.shape[0]):
                     fig = build_figure(
-                        data[z], channel_names, cfg, pixel_size_um,
+                        data[z], channel_names, series_cfg, pixel_size_um,
                         metadata=metadata, show_metadata=show_metadata,
                         normalization_ranges=norm_ranges,
                     )
                     output_file = subdir / f"z{z:02d}.pdf"
-                    save_figure(fig, output_file, cfg.background)
+                    save_figure(fig, output_file, series_cfg.background)
                     plt.close(fig)
 
                 click.echo(f" → {subdir}/ ({data.shape[0]} frames)")
@@ -365,11 +523,11 @@ def main(
                 norm_ranges = None
                 if not per_slice_norm:
                     norm_ranges = compute_normalization_ranges(
-                        data, cfg.auto_contrast_percentiles
+                        data, series_cfg.auto_contrast_percentiles
                     )
 
                 fig = build_rows_figure(
-                    data, channel_names, cfg, pixel_size_um,
+                    data, channel_names, series_cfg, pixel_size_um,
                     z_pixel_size_um=z_pixel_size_um,
                     metadata=metadata, show_metadata=show_metadata,
                     normalization_ranges=norm_ranges,
@@ -377,7 +535,7 @@ def main(
 
                 output_file = output_path / series_to_path(series_name).with_suffix(".pdf")
                 output_file.parent.mkdir(parents=True, exist_ok=True)
-                save_figure(fig, output_file, cfg.background)
+                save_figure(fig, output_file, series_cfg.background)
                 plt.close(fig)
 
                 click.echo(f" → {output_file} ({data.shape[0]} rows)")
@@ -387,6 +545,35 @@ def main(
             continue
 
     click.echo(f"Done. Figures saved to {output_path}/")
+
+
+@main.command(name="init")
+@click.argument("input_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("-o", "--output", type=click.Path(), default=None,
+              help="Output YAML path (default: <lif-dir>/lif-figure.yaml)")
+@click.option("--force", is_flag=True, default=False,
+              help="Overwrite if the output file already exists")
+def init_cmd(input_file: str, output: Optional[str], force: bool) -> None:
+    """Scaffold a lif-figure.yaml from a LIF file."""
+    lif_path = Path(input_file).expanduser().resolve()
+
+    output_path = Path(output).expanduser() if output else default_config_path(lif_path)
+    if output_path.exists() and not force:
+        click.echo(f"Error: {output_path} exists; use --force to overwrite.", err=True)
+        sys.exit(1)
+
+    series_names = list_series(lif_path)
+    if not series_names:
+        click.echo(f"Error: No series found in {lif_path}.", err=True)
+        sys.exit(1)
+    counts = read_channel_counts(lif_path, series_names)
+    yaml_text = scaffold_yaml(
+        lif_name=lif_path.name,
+        today=date.today(),
+        series_to_channel_count=list(zip(series_names, counts)),
+    )
+    output_path.write_text(yaml_text)
+    click.echo(f"Wrote {output_path}")
 
 
 if __name__ == "__main__":

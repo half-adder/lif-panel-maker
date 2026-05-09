@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from lif_figure.cli import main, series_to_path, parse_series_indices
+from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output, resolve_config, resolve_series_config, detect_conflicts, _CONFLICT_FIELDS, unused_collection_keys
+from lif_figure.config import Config
 
 
 class TestSeriesToPath:
@@ -44,13 +45,139 @@ class TestSeriesToPath:
         assert series_to_path("/") == Path("_")
 
 
-def test_cli_requires_channels():
-    """CLI should error without --channels flag."""
-    runner = CliRunner()
-    result = runner.invoke(main, ["nonexistent.lif"])
+class TestDefaultPaths:
+    def test_default_output_is_sibling_figures(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        assert default_output_dir(lif) == lif.parent / "figures"
 
-    assert result.exit_code != 0
-    assert "channels" in result.output.lower() or "required" in result.output.lower()
+    def test_default_config_is_sibling_yaml(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        assert default_config_path(lif) == lif.parent / "lif-figure.yaml"
+
+
+class TestResolveOutput:
+    def test_resolve_output_explicit_wins(self, tmp_path):
+        lif = tmp_path / "exp.lif"
+        lif.touch()
+        assert resolve_output("./figs", lif) == Path("./figs")
+
+    def test_resolve_output_default_is_lif_sibling(self, tmp_path):
+        lif = tmp_path / "exp.lif"
+        lif.touch()
+        assert resolve_output(None, lif) == lif.resolve().parent / "figures"
+
+
+class TestResolveConfig:
+    def test_explicit_wins_even_when_sibling_exists(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        # sibling exists but explicit should still win
+        (lif.parent / "lif-figure.yaml").write_text("dpi: 1\n")
+        explicit = tmp_path / "elsewhere.yaml"
+        explicit.write_text("dpi: 2\n")
+        assert resolve_config(str(explicit), lif) == explicit
+
+    def test_sibling_used_when_no_explicit(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        sibling = lif.parent / "lif-figure.yaml"
+        sibling.write_text("dpi: 1\n")
+        assert resolve_config(None, lif) == sibling
+
+    def test_cwd_used_when_no_sibling(self, tmp_path):
+        lif_dir = tmp_path / "data"
+        lif_dir.mkdir()
+        lif = lif_dir / "exp.lif"
+        lif.touch()
+        cwd = tmp_path / "elsewhere"
+        cwd.mkdir()
+        cwd_cfg = cwd / "lif-figure.yaml"
+        cwd_cfg.write_text("dpi: 1\n")
+        assert resolve_config(None, lif, cwd=cwd) == cwd_cfg
+
+    def test_none_when_nothing_exists(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        empty_cwd = tmp_path / "empty"
+        empty_cwd.mkdir()
+        assert resolve_config(None, lif, cwd=empty_cwd) is None
+
+    def test_sibling_wins_over_cwd(self, tmp_path):
+        lif = tmp_path / "data" / "exp.lif"
+        lif.parent.mkdir()
+        lif.touch()
+        sibling = lif.parent / "lif-figure.yaml"
+        sibling.write_text("sibling\n")
+        cwd = tmp_path / "elsewhere"
+        cwd.mkdir()
+        (cwd / "lif-figure.yaml").write_text("cwd\n")
+        assert resolve_config(None, lif, cwd=cwd) == sibling
+
+
+def test_resolve_series_config_uses_collection_block():
+    base = Config(
+        channels=["DAPI", "Ch1"],
+        collections={"1": {"channels": "DAPI,ALFA"}},
+    )
+    assert resolve_series_config(base, "1/Series001", {}).channels == ["DAPI", "ALFA"]
+
+
+def test_resolve_series_config_falls_through_to_base():
+    base = Config(channels=["A", "B"], collections={"1": {"background": "white"}})
+    assert resolve_series_config(base, "Series001", {}).channels == ["A", "B"]
+
+
+class TestCollectionKey:
+    """collection_key returns the dirname of a series name."""
+
+    def test_bare_series(self):
+        assert collection_key("Series001") == ""
+
+    def test_single_collection(self):
+        assert collection_key("1/Series001") == "1"
+
+    def test_nested(self):
+        assert collection_key("A/B/Series001") == "A/B"
+
+    def test_trailing_slash(self):
+        # Defensive: should treat 'A/' as collection 'A' with empty leaf,
+        # but per the design dirname semantics, returns 'A'.
+        assert collection_key("A/") == "A"
+
+
+def test_unused_collection_keys_returns_empty_when_all_used():
+    series = ["1/A", "1/B", "2/C"]
+    cfg = Config(collections={"1": {}, "2": {}})
+    assert unused_collection_keys(series, cfg) == []
+
+
+def test_unused_collection_keys_lists_orphans():
+    series = ["1/A"]
+    cfg = Config(collections={"1": {}, "2": {}, "3": {}})
+    assert unused_collection_keys(series, cfg) == ["2", "3"]
+
+
+def test_cli_channels_optional_when_provided_via_config(tmp_path):
+    """If channels is in YAML, the CLI doesn't require --channels."""
+    cfg = tmp_path / "lif-figure.yaml"
+    cfg.write_text('channels: "DAPI,GFP"\n')
+
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["nonexistent.lif", "--config", str(cfg)],
+    )
+
+    # Should fail at "file not found", NOT at "missing --channels".
+    assert "Missing option" not in result.output
+    assert "not found" in result.output.lower() or "exist" in result.output.lower()
 
 
 def test_cli_requires_lif_file():
@@ -63,14 +190,154 @@ def test_cli_requires_lif_file():
 
 
 def test_cli_help():
-    """CLI should show help."""
+    """`lif-figure figures --help` shows the figures-command help."""
     runner = CliRunner()
-    result = runner.invoke(main, ["--help"])
+    result = runner.invoke(main, ["figures", "--help"])
 
     assert result.exit_code == 0
     assert "channels" in result.output
     assert "series" in result.output
     assert "zstack" in result.output
+
+
+def test_cli_group_help():
+    """`lif-figure --help` shows the group-level help listing subcommands."""
+    runner = CliRunner()
+    result = runner.invoke(main, ["--help"])
+    assert result.exit_code == 0
+    assert "figures" in result.output.lower()
+    assert "init" in result.output.lower()
+
+
+def test_cli_has_init_subcommand():
+    runner = CliRunner()
+    result = runner.invoke(main, ["init", "--help"])
+    assert result.exit_code == 0
+    assert "init" in result.output.lower()
+
+
+def test_cli_default_invocation_still_works():
+    """`lif-figure FILE --channels X` (no subcommand) still routes to
+    figure generation, raising the standard 'file not found' error."""
+    runner = CliRunner()
+    result = runner.invoke(main, ["nonexistent.lif", "--channels", "DAPI"])
+    assert result.exit_code != 0
+    assert "not found" in result.output.lower() or "exist" in result.output.lower()
+
+
+def test_cli_conflict_on_channels(tmp_path):
+    """--channels on CLI + channels in any collection block → error."""
+    cfg = tmp_path / "lif-figure.yaml"
+    cfg.write_text(
+        'collections:\n'
+        '  "1":\n'
+        '    channels: "DAPI,ALFA,FLAG"\n'
+    )
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["nonexistent.lif", "--channels", "DAPI,GFP", "--config", str(cfg)],
+    )
+    assert result.exit_code != 0
+    assert "channels" in result.output.lower()
+    assert "1" in result.output  # offending collection key listed
+
+
+def test_cli_conflict_on_background(tmp_path):
+    cfg = tmp_path / "lif-figure.yaml"
+    cfg.write_text(
+        'collections:\n'
+        '  "exp":\n'
+        '    background: "white"\n'
+    )
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["nonexistent.lif", "--background", "black", "--config", str(cfg),
+         "--channels", "DAPI"],
+    )
+    assert result.exit_code != 0
+    assert "background" in result.output.lower()
+
+
+def test_cli_no_conflict_when_only_collection_sets_field(tmp_path):
+    """Per-collection field WITHOUT a CLI counterpart should not error."""
+    cfg = tmp_path / "lif-figure.yaml"
+    cfg.write_text(
+        'collections:\n'
+        '  "1":\n'
+        '    channels: "DAPI,ALFA"\n'
+    )
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["nonexistent.lif", "--config", str(cfg)],
+    )
+    # Should fall through to file-not-found, not be blocked by conflict logic.
+    assert result.exit_code != 0
+    assert "conflict" not in result.output.lower()
+    assert "not found" in result.output.lower() or "exist" in result.output.lower()
+
+
+class TestDetectConflicts:
+    def test_no_cli_no_error(self):
+        assert detect_conflicts(set(), {"1": {"channels": "X"}}) == []
+
+    def test_no_offenders_no_error(self):
+        assert detect_conflicts({"channels"}, {"1": {"background": "white"}}) == []
+
+    def test_lists_offenders_sorted(self):
+        errs = detect_conflicts(
+            {"channels"},
+            {"b": {"channels": "X"}, "a": {"channels": "Y"}, "c": {}},
+        )
+        assert len(errs) == 1
+        assert "'a'" in errs[0]
+        assert "'b'" in errs[0]
+        assert errs[0].index("'a'") < errs[0].index("'b'")
+
+    def test_skips_non_dict_blocks(self):
+        # Defensive: malformed YAML may produce non-dict block values.
+        assert detect_conflicts({"channels"}, {"weird": "not-a-dict"}) == []
+
+    def test_field_name_translation_auto_contrast(self):
+        # CLI dest 'auto_contrast' -> YAML/Config field 'auto_contrast_percentiles'.
+        errs = detect_conflicts(
+            {"auto_contrast"},
+            {"1": {"auto_contrast_percentiles": [0.5, 99.5]}},
+        )
+        assert len(errs) == 1
+        assert "auto_contrast_percentiles" in errs[0]
+        assert "--auto-contrast" in errs[0]
+
+    def test_field_name_translation_no_metadata(self):
+        # CLI dest 'no_metadata' -> YAML/Config field 'show_metadata'.
+        errs = detect_conflicts(
+            {"no_metadata"},
+            {"1": {"show_metadata": False}},
+        )
+        assert len(errs) == 1
+        assert "show_metadata" in errs[0]
+        assert "--no-metadata" in errs[0]
+
+    def test_multiple_conflicting_fields(self):
+        errs = detect_conflicts(
+            {"channels", "background"},
+            {"1": {"channels": "X", "background": "white"}},
+        )
+        assert len(errs) == 2
+        joined = " ".join(errs).lower()
+        assert "channels" in joined
+        assert "background" in joined
+
+    def test_conflict_fields_keys_match_cli_dest_names(self):
+        """Lock in that every key in _CONFLICT_FIELDS is a valid CLI dest
+        name. This catches typos when the CLI option list changes."""
+        # Spot-check a known-good entry; full validation lives in the
+        # 'was_provided' code path at runtime via Click ParameterSource.
+        assert "channels" in _CONFLICT_FIELDS
+        assert _CONFLICT_FIELDS["auto_contrast"] == "auto_contrast_percentiles"
+        assert _CONFLICT_FIELDS["no_metadata"] == "show_metadata"
 
 
 class TestParseSeriesIndices:

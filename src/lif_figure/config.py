@@ -24,6 +24,11 @@ class Config:
     scale_bar_height: int = 4
     background: str = "black"
     auto_contrast_percentiles: Optional[tuple[float, float]] = None
+    channels: Optional[list[str]] = None
+    zstack: Optional[str] = None
+    per_slice_norm: Optional[bool] = None
+    show_metadata: Optional[bool] = None
+    collections: dict[str, dict] = field(default_factory=dict)
 
     def get_color(self, channel_name: str, index: int) -> str:
         """Get color for a channel, checking overrides first."""
@@ -32,6 +37,45 @@ class Config:
         if index < len(self.colors):
             return self.colors[index]
         return "gray"
+
+    def resolve_for(self, collection_key: str) -> "Config":
+        """Return a new Config with the per-collection block applied.
+
+        Per-collection fields override base fields. ``color_overrides`` merges
+        as a dict union with per-collection keys winning. Fields not set in
+        the per-collection block fall through to the base."""
+        block = self.collections.get(collection_key, {}) or {}
+
+        channels = self.channels
+        if "channels" in block:
+            raw = block["channels"]
+            if isinstance(raw, str):
+                channels = [c.strip() for c in raw.split(",") if c.strip()]
+            elif isinstance(raw, list):
+                channels = [str(c).strip() for c in raw]
+
+        color_overrides = {**self.color_overrides, **(block.get("colors") or {})}
+
+        auto_contrast_percentiles = self.auto_contrast_percentiles
+        if "auto_contrast_percentiles" in block:
+            pct = block["auto_contrast_percentiles"]
+            if isinstance(pct, list) and len(pct) == 2:
+                auto_contrast_percentiles = (float(pct[0]), float(pct[1]))
+
+        return Config(
+            colors=list(self.colors),
+            color_overrides=color_overrides,
+            dpi=block.get("dpi", self.dpi),
+            font_size=block.get("font_size", self.font_size),
+            scale_bar_height=block.get("scale_bar_height", self.scale_bar_height),
+            background=block.get("background", self.background),
+            auto_contrast_percentiles=auto_contrast_percentiles,
+            channels=channels,
+            zstack=block.get("zstack", self.zstack),
+            per_slice_norm=block.get("per_slice_norm", self.per_slice_norm),
+            show_metadata=block.get("show_metadata", self.show_metadata),
+            collections=self.collections,  # carry through unchanged
+        )
 
 
 def load_config(config_path: Optional[Path]) -> Config:
@@ -54,6 +98,18 @@ def load_config(config_path: Optional[Path]) -> Config:
         if isinstance(pct, list) and len(pct) == 2:
             auto_contrast_percentiles = (float(pct[0]), float(pct[1]))
 
+    channels_raw = data.get("channels")
+    if isinstance(channels_raw, str):
+        channels = [c.strip() for c in channels_raw.split(",") if c.strip()]
+    elif isinstance(channels_raw, list):
+        channels = [str(c).strip() for c in channels_raw]
+    else:
+        channels = None
+
+    collections_raw = data.get("collections", {}) or {}
+    if not isinstance(collections_raw, dict):
+        raise ValueError("'collections' must be a mapping")
+
     return Config(
         color_overrides=color_overrides,
         dpi=data.get("dpi", 300),
@@ -61,4 +117,9 @@ def load_config(config_path: Optional[Path]) -> Config:
         scale_bar_height=data.get("scale_bar_height", 4),
         background=data.get("background", "black"),
         auto_contrast_percentiles=auto_contrast_percentiles,
+        channels=channels,
+        zstack=data.get("zstack"),
+        per_slice_norm=data.get("per_slice_norm"),
+        show_metadata=data.get("show_metadata"),
+        collections=collections_raw,
     )

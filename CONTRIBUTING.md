@@ -5,7 +5,21 @@
 ```bash
 git clone https://github.com/half-adder/lif-figure.git
 cd lif-figure
+git lfs pull      # Download test fixtures (~500MB)
 uv sync --group dev
+```
+
+**Note:** This project uses [Git LFS](https://git-lfs.com/) for large test fixtures (`.lif` files). If you don't have Git LFS installed:
+
+```bash
+# macOS
+brew install git-lfs
+
+# Ubuntu/Debian
+sudo apt install git-lfs
+
+# Then initialize
+git lfs install
 ```
 
 To run the tool locally:
@@ -19,6 +33,8 @@ uv run lif-figure input.lif --channels "DAPI,GFP,mCherry"
 ```bash
 uv run python -m pytest
 ```
+
+Some integration tests use real LIF files stored in `tests/fixtures/`. These are tracked with Git LFS. If you haven't pulled the LFS files, those tests will be skipped automatically.
 
 ## Linting and Formatting
 
@@ -43,7 +59,9 @@ lif-figure/
 │   ├── reader.py    # LIF file reading and metadata extraction
 │   ├── figure.py    # Matplotlib figure generation
 │   └── config.py    # Configuration handling
-├── tests/           # Test files
+├── tests/
+│   ├── fixtures/    # Real LIF files for integration tests (Git LFS)
+│   └── *.py         # Test files
 └── docs/            # Documentation
 ```
 

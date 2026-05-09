@@ -1,0 +1,233 @@
+# Per-collection config
+
+## Problem
+
+A LIF file can group series into collections that represent meaningfully
+different samples. The same channel index may carry a different antibody
+across collections:
+
+| Collection | Genotype         | Primary Antibodies                         |
+| ---------- | ---------------- | ------------------------------------------ |
+| 1          | ALFA-Scm wt m3m1 | Rb-ALFA (1:500) + Mo-H4K20me1 (1:5,000)    |
+| 2          | ALFA-Scm wt m3m1 | Rb-ALFA (1:2,500) + Mo-H4K20me1 (1:5,000)  |
+| 3          | ALFA-Scm wt m3m1 | Rb-ALFA (1:500) + Mo-FLAG (1:200)          |
+| 4          | Oregon-R         | Rb-ALFA (1:500) + Mo-FLAG (1:200)          |
+
+Today `--channels "DAPI,ALFA,FLAG"` applies globally, so collections 1 and 2
+get the wrong label on channel 2 (it is H4K20me1, not FLAG). Other settings
+(colors, auto-contrast, etc.) suffer the same global-only limitation.
+
+## Goal
+
+Allow any field in `lif-figure.yaml` to be overridden per collection,
+matched by exact collection path. Provide an `init` subcommand that
+scaffolds a config file from a LIF. Anchor default output paths to the LIF
+file's directory so generated artifacts live next to the data.
+
+## Design
+
+### Collection identity
+
+A series name like `"A/B/Series001"` belongs to collection `"A/B"`
+(everything before the last `/`). A bare `"Series001"` belongs to the empty
+collection `""`. The collection key is the dirname of the series name.
+
+### YAML schema
+
+Add an optional top-level `collections:` mapping. Keys are exact collection
+paths; values are sub-configs that may set any field a normal config sets,
+plus `channels` (currently CLI-only).
+
+```yaml
+# global defaults — applied to all series unless overridden
+colors:
+  ALFA: "magenta"
+auto_contrast_percentiles: [0.1, 99.9]
+
+collections:
+  "1":
+    channels: "DAPI,ALFA (Rb 1:500),H4K20me1 (Mo)"
+  "2":
+    channels: "DAPI,ALFA (Rb 1:2,500),H4K20me1 (Mo)"
+  "3":
+    channels: "DAPI,ALFA (Rb 1:500),FLAG (Mo 1:200)"
+  "4":
+    channels: "DAPI,ALFA (Rb 1:500),FLAG (Mo 1:200)"
+    colors:
+      FLAG: "yellow"   # only for this collection
+```
+
+### Resolution algorithm (per series)
+
+1. `collection_key = dirname(series_name)` (`""` for bare series).
+2. Look up `collections[collection_key]`; missing → empty dict.
+3. Build the effective config:
+   - Start from defaults.
+   - Apply global YAML fields.
+   - Apply CLI flags.
+   - Apply the per-collection block field-by-field. `colors` (the override
+     map) merges as a dict union; every other field replaces.
+4. If `channels` is still unset, skip the series with a message
+   `[SKIP: no channels configured for collection '<key>']` and continue
+   with the next series. This matches the existing skip behavior for
+   channel-count mismatches (one bad series should not halt the batch).
+
+Only exact collection paths match. `"A/B/Series001"` is not matched by a
+key of `"A"`. Ancestor walk and glob/regex matching are explicitly out of
+scope.
+
+### CLI / YAML conflict rule
+
+Run once at startup, before processing any series. For each field that is
+settable both via CLI and per-collection YAML (`channels`,
+`auto_contrast_percentiles`, `background`, `zstack`, `per_slice_norm`,
+`per_series_norm`), if the CLI provided the field AND any
+`collections[*]` block also sets it, error listing the offending collection
+keys and the field name. The user must remove one source.
+
+This trades convenience for predictability: a label mismatch between CLI
+and YAML is exactly the kind of bug per-collection config is meant to
+prevent.
+
+### Unused collection keys
+
+Keys in `collections:` that do not match any series in the input LIF emit
+a warning (not an error) listing the unused keys, since a single config
+may be shared across multiple LIFs.
+
+## `lif-figure init` command
+
+### Invocation
+
+```bash
+lif-figure init INPUT.lif [-o PATH] [--force]
+```
+
+Default output path: `<lif-dir>/lif-figure.yaml`, where `<lif-dir>` is the
+directory containing the resolved absolute path of `INPUT.lif`. Refuses to
+overwrite an existing file unless `--force` is passed.
+
+### Behavior
+
+1. Read the LIF, walk every series, compute each series' collection key.
+2. Group series by collection key, in first-seen order.
+3. For each collection, inspect the first series to determine channel
+   count and emit a `channels:` placeholder of that arity (`"DAPI,Ch1,Ch2"`
+   for three channels, etc.).
+4. Write a YAML file with:
+   - A header comment recording the source LIF and the date.
+   - Commented-out global defaults (colors, auto_contrast_percentiles) as
+     hints.
+   - A `collections:` block with one entry per collection.
+   - A leading comment per entry listing the series it covers (first 3
+     plus `...N more` if longer).
+5. If a collection's series have inconsistent channel counts, use the
+   modal count for the placeholder and add `# WARNING: series have N/M
+   channels` next to it.
+
+### Output example
+
+```yaml
+# generated by `lif-figure init 2026-05-08_alfa.lif` on 2026-05-08
+# global defaults — uncomment to set
+# colors:
+#   ALFA: magenta
+# auto_contrast_percentiles: [0.1, 99.9]
+
+collections:
+  "1":  # 4 series: 1/Series001, 1/Series002, 1/Series003, ...1 more
+    channels: "DAPI,Ch1,Ch2"  # TODO: rename
+  "2":  # 4 series: 2/Series005, ...
+    channels: "DAPI,Ch1,Ch2"  # TODO: rename
+```
+
+### Edge cases
+
+- All series at the LIF root (no `/`): emit a single `""` key block.
+- Empty LIF: error.
+
+## Output path defaults
+
+### Figure generation
+
+When `--output` is omitted, write to `<lif-dir>/figures/`. Previously
+`./figures/` relative to cwd. Explicit `--output` keeps the old behavior.
+
+### Config auto-detection
+
+Order of resolution: explicit `--config` > `<lif-dir>/lif-figure.yaml` >
+`./lif-figure.yaml` > none. The new LIF-sibling lookup matches where
+`init` writes by default.
+
+### Migration
+
+Breaking change for anyone relying on cwd-relative `./figures/`. README
+and CHANGELOG note the change. No restore-old-default flag (YAGNI;
+explicit `-o` is the escape hatch).
+
+## Implementation outline
+
+### `config.py`
+
+- `Config` gains an optional `collections: dict[str, dict]` field holding
+  raw per-collection overrides (parsed but not yet merged).
+- New helper `Config.resolve_for(collection_key: str) -> Config` returns
+  a new `Config` with the per-collection block applied on top of `self`.
+  `color_overrides` merges as a dict union; other fields replace.
+- `load_config` reads `collections:` and the new top-level fields
+  (`channels`, `zstack`, etc.) without resolving them.
+
+### `cli.py`
+
+- New subcommand layer. `lif-figure init INPUT.lif ...` dispatches to a
+  new `init_command()`; bare `lif-figure INPUT.lif ...` continues to run
+  the existing figure-generation path. Click subgroups handle this
+  cleanly.
+- Default `--output` value computed from the resolved input path.
+- Config auto-detection extended to check `<lif-dir>/lif-figure.yaml`.
+- New conflict-detection pass after parsing CLI + YAML, before the
+  per-series loop.
+- Per-series loop calls `cfg.resolve_for(collection_key)` to get the
+  effective config, including the channel list.
+
+### `init.py` (new module)
+
+- `scaffold_config(lif_path: Path) -> str` returns the YAML text.
+- Hand-rolled string templating since PyYAML's emitter does not preserve
+  comments. The structure is fixed and small, so no need for ruamel.yaml.
+
+## Test plan
+
+- `test_config.py`:
+  - per-collection merge: single-field override, `colors` dict union,
+    unset collection falls through to global, empty `""` collection key.
+- `test_cli.py`:
+  - CLI/YAML conflict detection produces the right error per offending
+    field.
+  - Unused-key warning lists every unmatched collection key.
+  - Missing-channels-per-series error names the series and collection.
+  - Default output path is `<lif-dir>/figures/`.
+  - Explicit `--output` overrides the new default.
+  - Config auto-detection prefers `<lif-dir>/lif-figure.yaml` over cwd.
+- `test_init.py`:
+  - Scaffold with one collection.
+  - Scaffold with multiple collections, ordered by first-seen.
+  - Bare-series LIF emits a single `""` key block.
+  - Mixed channel counts within a collection emits a `# WARNING` comment
+    on the modal count.
+  - Refuses to overwrite without `--force`.
+  - Default output path is `<lif-dir>/lif-figure.yaml`.
+
+Integration test: run `lif-figure init` on a fixture LIF, edit the
+generated YAML to set channels, run `lif-figure` against the same LIF,
+assert the output PDFs use the per-collection channel labels.
+
+## Out of scope
+
+- Glob or regex collection matching.
+- Ancestor walk for nested collections (deepest-match-wins).
+- Compare-mode interaction with per-collection labels. Comparing series
+  across collections with conflicting channel labels is ill-defined;
+  decide separately.
+- A flag to restore the old cwd-relative output default.
+- Windows reserved component names in collection keys.
