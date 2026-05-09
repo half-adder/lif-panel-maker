@@ -314,6 +314,13 @@ def main() -> None:
     default=None,
     help="Background color: black, white, transparent, or any color name/hex (default: black)",
 )
+@click.option(
+    "--max-memory-fraction",
+    type=float,
+    default=None,
+    help="Skip a series if predicted in-RAM size exceeds this fraction of "
+         "available system RAM (default: 0.75).",
+)
 def figures(
     input_file: str,
     channels: str,
@@ -326,6 +333,7 @@ def figures(
     no_metadata: bool,
     per_slice_norm: bool,
     background: Optional[str],
+    max_memory_fraction: Optional[float],
 ) -> None:
     """Generate publication-ready figure panels from LIF files.
 
@@ -391,6 +399,8 @@ def figures(
         cfg.channels = [c.strip() for c in channels.split(",") if c.strip()]
     if background is not None:
         cfg.background = background
+    if max_memory_fraction is not None:
+        cfg.max_memory_fraction = max_memory_fraction
 
     # Validate input file (after conflict detection, which only depends on
     # YAML content, so config errors surface even when the LIF is missing).

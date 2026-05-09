@@ -600,3 +600,17 @@ def test_cli_warns_on_unused_series_keys(tmp_path, monkeypatch):
     assert "1/Ghost" in result.output
     # The warning should mention "series" so users know which block is unused.
     assert "series" in result.output.lower()
+
+
+def test_cli_max_memory_fraction_flag_parses(tmp_path):
+    """The --max-memory-fraction flag is accepted by the CLI."""
+    runner = CliRunner()
+    result = runner.invoke(main, [
+        "nonexistent.lif", "--max-memory-fraction", "0.5",
+        "--channels", "DAPI",
+    ])
+    # File doesn't exist so it'll error with "not found", but should NOT
+    # error on flag parsing.
+    assert "Missing option" not in result.output
+    assert "not found" in result.output.lower() or "exist" in result.output.lower()
+
