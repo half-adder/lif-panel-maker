@@ -337,6 +337,31 @@ class TestDetectConflicts:
         # 'was_provided' code path at runtime via Click ParameterSource.
         assert "channels" in _CONFLICT_FIELDS
         assert _CONFLICT_FIELDS["auto_contrast"] == "auto_contrast_percentiles"
+
+    def test_detect_conflicts_flags_series_blocks(self):
+        from lif_figure.cli import detect_conflicts
+        cli_set = {"channels"}
+        collections = {}
+        series = {"1/S1": {"channels": "DAPI"}, "1/S2": {"channels": "DAPI,GFP"}}
+        errors = detect_conflicts(cli_set, collections, series)
+        assert len(errors) == 1
+        msg = errors[0]
+        assert "channels" in msg
+        assert "1/S1" in msg
+        assert "1/S2" in msg
+        # Names the series-source side
+        assert "series" in msg.lower()
+
+    def test_detect_conflicts_reports_collections_and_series_independently(self):
+        from lif_figure.cli import detect_conflicts
+        cli_set = {"channels"}
+        collections = {"1": {"channels": "DAPI"}}
+        series = {"2/S1": {"channels": "DAPI"}}
+        errors = detect_conflicts(cli_set, collections, series)
+        # One message names the collection conflict, another names the series conflict.
+        joined = "\n".join(errors)
+        assert "1" in joined and "2/S1" in joined
+        assert "channels" in joined
         assert _CONFLICT_FIELDS["no_metadata"] == "show_metadata"
 
 

@@ -68,20 +68,35 @@ _CONFLICT_FIELDS = {
 }
 
 
-def detect_conflicts(cli_set: set[str], collections: dict[str, Any]) -> list[str]:
-    """Return human-readable error lines, one per conflicting field."""
+def detect_conflicts(
+    cli_set: set[str],
+    collections: dict[str, Any],
+    series: dict[str, Any] | None = None,
+) -> list[str]:
+    """Return human-readable error lines, one per conflicting field/source."""
+    series = series or {}
     errors = []
     for cli_name, block_field in _CONFLICT_FIELDS.items():
         if cli_name not in cli_set:
             continue
-        offenders = sorted(
+        coll_offenders = sorted(
             key for key, block in collections.items()
             if isinstance(block, dict) and block_field in block
         )
-        if offenders:
+        if coll_offenders:
             errors.append(
                 f"Field '{block_field}' is set both via --{cli_name.replace('_', '-')} "
-                f"and in collections: {', '.join(repr(k) for k in offenders)}. "
+                f"and in collections: {', '.join(repr(k) for k in coll_offenders)}. "
+                f"Remove one source."
+            )
+        series_offenders = sorted(
+            key for key, block in series.items()
+            if isinstance(block, dict) and block_field in block
+        )
+        if series_offenders:
+            errors.append(
+                f"Field '{block_field}' is set both via --{cli_name.replace('_', '-')} "
+                f"and in series: {', '.join(repr(k) for k in series_offenders)}. "
                 f"Remove one source."
             )
     return errors
@@ -377,7 +392,7 @@ def figures(
         return src is not None and src.name != "DEFAULT"
 
     cli_set = {name for name in _CONFLICT_FIELDS if was_provided(name)}
-    errors = detect_conflicts(cli_set, cfg.collections)
+    errors = detect_conflicts(cli_set, cfg.collections, cfg.series)
     if errors:
         for line in errors:
             click.echo(f"Error: {line}", err=True)
