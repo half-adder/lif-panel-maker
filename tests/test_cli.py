@@ -126,12 +126,12 @@ def test_resolve_series_config_uses_collection_block():
         channels=["DAPI", "Ch1"],
         collections={"1": {"channels": "DAPI,ALFA"}},
     )
-    assert resolve_series_config(base, "1/Series001", {}).channels == ["DAPI", "ALFA"]
+    assert resolve_series_config(base, "1/Series001").channels == ["DAPI", "ALFA"]
 
 
 def test_resolve_series_config_falls_through_to_base():
     base = Config(channels=["A", "B"], collections={"1": {"background": "white"}})
-    assert resolve_series_config(base, "Series001", {}).channels == ["A", "B"]
+    assert resolve_series_config(base, "Series001").channels == ["A", "B"]
 
 
 class TestCollectionKey:

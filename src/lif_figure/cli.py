@@ -49,12 +49,11 @@ class DefaultGroup(click.Group):
 def resolve_series_config(
     base: Config,
     series_name: str,
-    cli_overrides: dict,
 ) -> Config:
     """Return the effective Config for one series.
 
-    cli_overrides come from CLI flags (already-applied to base). This
-    function applies the per-collection block on top."""
+    Starts from ``base`` (which already has CLI overrides applied) and layers
+    the per-collection block, then the per-series block, on top."""
     return base.resolve_for(collection_key(series_name), series_name)
 
 
@@ -453,7 +452,7 @@ def figures(
         click.echo(f"  Series {i} of {len(series_names)}: \"{series_name}\"", nl=False)
 
         try:
-            series_cfg = resolve_series_config(cfg, series_name, {})
+            series_cfg = resolve_series_config(cfg, series_name)
             if series_cfg.channels is None:
                 click.echo(
                     f" [SKIP: no channels configured for series '{series_name}']"
