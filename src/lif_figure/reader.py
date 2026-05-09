@@ -281,16 +281,28 @@ def list_series(path: Path) -> list[str]:
 def predict_series_bytes(info: dict, mode: str) -> int:
     """Predict in-RAM bytes for read_series with the given zstack mode.
 
-    `max` mode streams Z slices, so peak RAM is 2 slices (the running
-    accumulator plus the one being read). `frames` and `rows` keep the
-    full (Z, C, H, W) stack in memory. Defaults to 16-bit when bit_depth
-    is absent from the info dict.
+    Returns a lower-bound estimate of peak RAM, not a tight upper bound.
+
+    `max` mode streams Z slices and reports `2 * slice_bytes` (the running
+    accumulator plus one slice being folded in). In practice, peak RAM is
+    transiently a bit higher: building each slice via
+    `np.stack([get_frame(...) for c in ...])` allocates the C per-channel
+    frames plus the stacked slice before `np.maximum(..., out=acc)` folds
+    it in. The 2-slice value is the right working approximation; the
+    `max_memory_fraction` headroom (default 0.75) absorbs the transient.
+
+    `frames` and `rows` keep the full (Z, C, H, W) stack in memory and
+    report `n_z * slice_bytes`. Defaults to 16-bit when `bit_depth` is
+    absent from the info dict.
     """
+    if mode not in {"max", "frames", "rows"}:
+        raise ValueError(f"Unknown zstack mode: {mode!r}")
+
     dims = info["dims"]
     n_z = getattr(dims, "z", None) or 1
     n_c = info.get("channels", 1)
-    h = getattr(dims, "y", 1) or 1
-    w = getattr(dims, "x", 1) or 1
+    h = dims.y
+    w = dims.x
     bits = (info.get("bit_depth") or [16])[0]
     bytes_per_px = max(bits // 8, 1)
     slice_bytes = n_c * h * w * bytes_per_px

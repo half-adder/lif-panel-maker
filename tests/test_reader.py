@@ -251,3 +251,25 @@ def test_predict_bytes_8_bit_halves_size():
         "bit_depth": [8],
     }
     assert predict_series_bytes(info, "rows") == 10 * 2 * 512 * 512 * 1
+
+
+def test_predict_bytes_max_with_single_z_returns_two_slices():
+    """Even with no Z-stack, max mode reports 2-slice peak (the streaming
+    init still allocates the accumulator)."""
+    info = {
+        "channels": 2,
+        "dims": _dims(z=1, x=512, y=512),
+        "bit_depth": [16],
+    }
+    assert predict_series_bytes(info, "max") == 2 * 2 * 512 * 512 * 2
+
+
+def test_predict_bytes_rejects_unknown_mode():
+    import pytest
+    info = {
+        "channels": 1,
+        "dims": _dims(z=1, x=8, y=8),
+        "bit_depth": [16],
+    }
+    with pytest.raises(ValueError, match="Unknown zstack mode"):
+        predict_series_bytes(info, "MAX")
