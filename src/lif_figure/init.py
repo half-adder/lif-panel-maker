@@ -3,6 +3,32 @@
 import json
 from collections import Counter, OrderedDict
 from datetime import date
+from pathlib import Path
+
+from readlif.reader import LifFile
+
+
+def collection_key(series_name: str) -> str:
+    """Return the collection portion of a series name (everything before the
+    last '/'). Bare series with no '/' return ''."""
+    if "/" not in series_name:
+        return ""
+    return series_name.rsplit("/", 1)[0]
+
+
+def read_channel_counts(lif_path: Path, series_names: list[str]) -> list[int]:
+    """Return channel count for each named series, in order.
+
+    Names mirror list_series' fallback for unnamed image_list entries
+    (``info.get("name", f"Series {i}")``) so that synthetic names round-trip
+    correctly.
+    """
+    lif = LifFile(str(lif_path))
+    name_to_count: dict[str, int] = {}
+    for i, info in enumerate(lif.image_list):
+        name = info.get("name", f"Series {i}")
+        name_to_count[name] = info.get("channels", 1)
+    return [name_to_count[name] for name in series_names]
 
 
 def _placeholder_channels(n: int) -> str:
@@ -11,12 +37,6 @@ def _placeholder_channels(n: int) -> str:
     if n == 1:
         return "DAPI"
     return ",".join(["DAPI"] + [f"Ch{i}" for i in range(1, n)])
-
-
-def _collection_key(series_name: str) -> str:
-    if "/" not in series_name:
-        return ""
-    return series_name.rsplit("/", 1)[0]
 
 
 def scaffold_yaml(
@@ -35,7 +55,7 @@ def scaffold_yaml(
 
     grouped: "OrderedDict[str, list[tuple[str, int]]]" = OrderedDict()
     for name, n in series_to_channel_count:
-        key = _collection_key(name)
+        key = collection_key(name)
         grouped.setdefault(key, []).append((name, n))
 
     lines: list[str] = []
@@ -80,7 +100,7 @@ def scaffold_yaml(
         lines.append("series:  # per-series overrides; keys are full series names")
         for name, count in outliers:
             placeholder = _placeholder_channels(count)
-            owning_key = _collection_key(name)
+            owning_key = collection_key(name)
             owning_repr = json.dumps(owning_key) if owning_key else '""'
             modal_for_owner = modals[owning_key]
             lines.append(

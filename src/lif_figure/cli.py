@@ -12,22 +12,7 @@ import matplotlib.pyplot as plt
 from lif_figure.config import Config, load_config, DEFAULT_AUTO_CONTRAST_PERCENTILES
 from lif_figure.reader import list_series, read_series, extract_series_metadata, LifFile
 from lif_figure.figure import build_figure, build_rows_figure, compute_normalization_ranges
-from lif_figure.init import scaffold_yaml
-
-
-def read_channel_counts(lif_path: Path, series_names: list[str]) -> list[int]:
-    """Return channel count for each named series, in order.
-
-    Names mirror list_series' fallback for unnamed image_list entries
-    (``info.get("name", f"Series {i}")``) so that synthetic names round-trip
-    correctly.
-    """
-    lif = LifFile(str(lif_path))
-    name_to_count: dict[str, int] = {}
-    for i, info in enumerate(lif.image_list):
-        name = info.get("name", f"Series {i}")
-        name_to_count[name] = info.get("channels", 1)
-    return [name_to_count[name] for name in series_names]
+from lif_figure.init import collection_key, read_channel_counts, scaffold_yaml
 
 
 class DefaultGroup(click.Group):
@@ -100,14 +85,6 @@ def detect_conflicts(
                 f"Remove one source."
             )
     return errors
-
-
-def collection_key(series_name: str) -> str:
-    """Return the collection portion of a series name (everything before the
-    last '/'). Bare series with no '/' return ''."""
-    if "/" not in series_name:
-        return ""
-    return series_name.rsplit("/", 1)[0]
 
 
 def unused_collection_keys(series_names: list[str], cfg: Config) -> list[str]:

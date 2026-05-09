@@ -182,6 +182,8 @@ Notes:
 - Series keys with no matching series in the LIF emit a warning.
 - `lif-figure init` scaffolds entries for series whose channel count differs from their collection's modal count.
 
+Order of precedence (lowest to highest): defaults, global YAML, CLI flags, collection block, series block.
+
 ### Default output paths
 
 - Without `--output`, figures go to `<lif-dir>/figures/` (a sibling of the LIF file), not `./figures/`.
