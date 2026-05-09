@@ -184,6 +184,22 @@ Notes:
 
 Order of precedence (lowest to highest): defaults, global YAML, CLI flags, collection block, series block.
 
+### Memory budget
+
+Before reading each series, `lif-figure` predicts its in-RAM cost from the LIF metadata and skips it if the prediction exceeds a configurable fraction of currently-available system RAM:
+
+```
+[SKIP: predicted 8.2 GB exceeds 75.0% of available RAM (9.4 GB)]
+```
+
+Tune the fraction via `--max-memory-fraction 0.5` or in YAML:
+
+```yaml
+max_memory_fraction: 0.5  # default 0.75; must be in (0, 1]
+```
+
+`max` mode streams Z slices, so its memory budget is roughly two slices regardless of stack depth. `frames` and `rows` modes hold the full `(Z, C, H, W)` stack, so a series that streams fine in `max` may still skip in `rows`. Switch modes if you hit a SKIP and the data isn't actually too big — the budget is real-RAM-aware, not LIF-size-aware.
+
 ### Default output paths
 
 - Without `--output`, figures go to `<lif-dir>/figures/` (a sibling of the LIF file), not `./figures/`.

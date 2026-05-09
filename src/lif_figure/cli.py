@@ -500,13 +500,16 @@ def figures(
                     nl=False,
                 )
             else:
+                # TODO: when per-collection/per-series `zstack` overrides are
+                # wired through to `read_series`, predict against the resolved
+                # mode (`series_cfg.zstack or zstack`) instead of the CLI value.
                 predicted = predict_series_bytes(info, zstack)
                 available = psutil.virtual_memory().available
                 budget = int(available * cfg.max_memory_fraction)
                 if predicted > budget:
                     click.echo(
                         f" [SKIP: predicted {predicted / 1e9:.1f} GB exceeds "
-                        f"{int(cfg.max_memory_fraction * 100)}% of available RAM "
+                        f"{cfg.max_memory_fraction * 100:.1f}% of available RAM "
                         f"({available / 1e9:.1f} GB)]"
                     )
                     continue

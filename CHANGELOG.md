@@ -13,8 +13,16 @@ All notable changes to this project will be documented in this file.
   dict-unions across global, collection, and series layers. `init`
   scaffolds entries for series whose channel count differs from their
   collection's modal count.
+- `--max-memory-fraction` CLI flag and `max_memory_fraction` YAML field
+  (default 0.75, in (0, 1]). Series whose predicted in-RAM cost exceeds
+  the configured fraction of available system RAM are skipped with a
+  `[SKIP: predicted N.N GB ...]` message instead of OOMing.
 
 ### Changed
+- `max` projection now streams Z slices instead of materializing the
+  full `(Z, C, H, W)` stack. Peak RAM for `max` mode is now two slices
+  regardless of stack depth. `frames` and `rows` modes still hold the
+  full stack.
 - Default `--output` is now `<lif-dir>/figures/` (was `./figures/`).
 - Config auto-detection prefers `<lif-dir>/lif-figure.yaml` over the cwd
   copy.

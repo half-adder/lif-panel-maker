@@ -303,11 +303,15 @@ def predict_series_bytes(info: dict, zstack_mode: str) -> int:
     if canonical not in {"max", "frames", "rows"}:
         raise ValueError(f"Unknown zstack mode: {zstack_mode!r}")
 
-    dims = info["dims"]
+    dims = info.get("dims")
+    if dims is None:
+        raise ValueError(f"info dict missing 'dims': {info!r}")
     n_z = getattr(dims, "z", None) or 1
     n_c = info.get("channels", 1)
-    h = dims.y
-    w = dims.x
+    h = getattr(dims, "y", None)
+    w = getattr(dims, "x", None)
+    if not h or not w:
+        raise ValueError(f"info['dims'] missing x/y: {dims!r}")
     bits = (info.get("bit_depth") or [16])[0]
     bytes_per_px = max(bits // 8, 1)
     slice_bytes = n_c * h * w * bytes_per_px
