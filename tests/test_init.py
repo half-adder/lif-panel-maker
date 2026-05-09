@@ -200,6 +200,81 @@ def test_init_explicit_output_path(tmp_path, monkeypatch):
     assert target.exists()
 
 
+def test_scaffold_emits_outlier_series_block():
+    """A collection with mixed channel counts gets a top-level series entry
+    for the minority series with the right placeholder arity."""
+    import yaml
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif", today=date(2026, 5, 8),
+        series_to_channel_count=[
+            ("1/A", 3),
+            ("1/B", 3),
+            ("1/C", 2),  # outlier
+        ],
+    )
+    parsed = yaml.safe_load(yaml_text)
+    assert parsed["collections"]["1"]["channels"] == "DAPI,Ch1,Ch2"
+    assert "1/C" in parsed["series"]
+    assert parsed["series"]["1/C"]["channels"] == "DAPI,Ch1"
+
+
+def test_scaffold_outlier_block_only_lists_outliers():
+    """Modal-count series do not appear in the series block."""
+    import yaml
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif", today=date(2026, 5, 8),
+        series_to_channel_count=[
+            ("1/A", 3), ("1/B", 3), ("1/C", 2),
+        ],
+    )
+    parsed = yaml.safe_load(yaml_text)
+    assert "1/A" not in (parsed.get("series") or {})
+    assert "1/B" not in (parsed.get("series") or {})
+
+
+def test_scaffold_two_outliers_with_different_counts():
+    import yaml
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif", today=date(2026, 5, 8),
+        series_to_channel_count=[
+            ("1/A", 3), ("1/B", 3), ("1/C", 3),
+            ("1/D", 2),
+            ("1/E", 4),
+        ],
+    )
+    parsed = yaml.safe_load(yaml_text)
+    assert parsed["series"]["1/D"]["channels"] == "DAPI,Ch1"
+    assert parsed["series"]["1/E"]["channels"] == "DAPI,Ch1,Ch2,Ch3"
+
+
+def test_scaffold_no_outliers_emits_empty_series_block_hint():
+    """When every collection's series share a count, scaffold still emits a
+    `series:` block with a hint comment so users have an obvious place to add
+    label-only overrides."""
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif", today=date(2026, 5, 8),
+        series_to_channel_count=[("1/A", 3), ("1/B", 3)],
+    )
+    # The block exists (commented hint OK) and parses without a series mapping
+    # required.
+    assert "series:" in yaml_text
+    # No outlier entries.
+    import yaml
+    parsed = yaml.safe_load(yaml_text)
+    assert not (parsed.get("series") or {})
+
+
+def test_scaffold_bare_outlier_uses_basename_key():
+    """Bare series outliers key by their bare name (no '/' prefix)."""
+    import yaml
+    yaml_text = scaffold_yaml(
+        lif_name="x.lif", today=date(2026, 5, 8),
+        series_to_channel_count=[("S1", 3), ("S2", 3), ("S3", 2)],
+    )
+    parsed = yaml.safe_load(yaml_text)
+    assert parsed["series"]["S3"]["channels"] == "DAPI,Ch1"
+
+
 def test_init_errors_on_empty_lif(tmp_path, monkeypatch):
     """An LIF with no series should error with a clear message."""
     lif = tmp_path / "exp.lif"

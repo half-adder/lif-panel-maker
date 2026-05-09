@@ -64,4 +64,32 @@ def scaffold_yaml(
             warn = f"  # WARNING: series have channel counts {sorted(set(counts))}"
         lines.append(f'    channels: "{placeholder}"  # TODO: rename{warn}')
 
+    # Per-series outliers: any series whose channel count differs from its
+    # collection's modal count.
+    outliers: list[tuple[str, int]] = []
+    for key, members in grouped.items():
+        counts = [c for _, c in members]
+        modal = Counter(counts).most_common(1)[0][0]
+        for name, count in members:
+            if count != modal:
+                outliers.append((name, count))
+
+    lines.append("")
+    if outliers:
+        lines.append("series:  # per-series overrides; keys are full series names")
+        for name, count in outliers:
+            placeholder = _placeholder_channels(count)
+            owning_key = _collection_key(name)
+            owning_repr = json.dumps(owning_key) if owning_key else '""'
+            modal_for_owner = Counter(c for _, c in grouped[owning_key]).most_common(1)[0][0]
+            lines.append(
+                f'  {json.dumps(name)}:  '
+                f'# {count} channels (collection {owning_repr} modal is {modal_for_owner})'
+            )
+            lines.append(f'    channels: "{placeholder}"  # TODO: rename')
+    else:
+        lines.append("# series:  # add per-series overrides here, keyed by full series name")
+        lines.append("#   \"1/Series003\":")
+        lines.append("#     channels: \"DAPI,ALFA,H4K20me1\"")
+
     return "\n".join(lines) + "\n"
