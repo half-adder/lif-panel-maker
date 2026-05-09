@@ -160,5 +160,16 @@ def load_config(config_path: Optional[Path]) -> Config:
         show_metadata=data.get("show_metadata"),
         collections=collections_raw,
         series=series_raw,
-        max_memory_fraction=float(data.get("max_memory_fraction", 0.75)),
+        max_memory_fraction=_validated_memory_fraction(
+            data.get("max_memory_fraction", 0.75)
+        ),
     )
+
+
+def _validated_memory_fraction(value: float | int | str) -> float:
+    fraction = float(value)
+    if not 0 < fraction <= 1:
+        raise ValueError(
+            f"max_memory_fraction must be in (0, 1]; got {fraction}"
+        )
+    return fraction

@@ -278,8 +278,12 @@ def list_series(path: Path) -> list[str]:
     return [info.get("name", f"Series {i}") for i, info in enumerate(lif.image_list)]
 
 
-def predict_series_bytes(info: dict, mode: str) -> int:
+def predict_series_bytes(info: dict, zstack_mode: str) -> int:
     """Predict in-RAM bytes for read_series with the given zstack mode.
+
+    Accepts the same raw zstack string as `read_series` (including
+    suffixed forms like ``"max:5-15"``); the suffix doesn't change peak
+    RAM.
 
     Returns a lower-bound estimate of peak RAM, not a tight upper bound.
 
@@ -295,8 +299,9 @@ def predict_series_bytes(info: dict, mode: str) -> int:
     report `n_z * slice_bytes`. Defaults to 16-bit when `bit_depth` is
     absent from the info dict.
     """
-    if mode not in {"max", "frames", "rows"}:
-        raise ValueError(f"Unknown zstack mode: {mode!r}")
+    canonical, _ = parse_zstack_mode(zstack_mode)
+    if canonical not in {"max", "frames", "rows"}:
+        raise ValueError(f"Unknown zstack mode: {zstack_mode!r}")
 
     dims = info["dims"]
     n_z = getattr(dims, "z", None) or 1
@@ -306,7 +311,7 @@ def predict_series_bytes(info: dict, mode: str) -> int:
     bits = (info.get("bit_depth") or [16])[0]
     bytes_per_px = max(bits // 8, 1)
     slice_bytes = n_c * h * w * bytes_per_px
-    return (2 if mode == "max" else n_z) * slice_bytes
+    return (2 if canonical == "max" else n_z) * slice_bytes
 
 
 def read_series(

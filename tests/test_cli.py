@@ -1,13 +1,18 @@
 """Tests for CLI module."""
 
 from pathlib import Path
-from types import SimpleNamespace as _SimpleDims
+from types import SimpleNamespace
 
 import pytest
 from click.testing import CliRunner
 
 from lif_figure.cli import main, series_to_path, parse_series_indices, collection_key, default_output_dir, default_config_path, resolve_output, resolve_config, resolve_series_config, detect_conflicts, _CONFLICT_FIELDS, unused_collection_keys
 from lif_figure.config import Config
+
+
+def _fake_lif(image_list=()):
+    """Stub for cli.LifFile that exposes image_list."""
+    return SimpleNamespace(image_list=list(image_list))
 
 
 class TestSeriesToPath:
@@ -540,7 +545,13 @@ def test_per_series_channels_overrides_collection(tmp_path, monkeypatch):
         cli, "read_series",
         lambda path, name, zstack: (fake_data, 1.0, None),
     )
-    monkeypatch.setattr(cli, "LifFile", lambda path: object())
+    fake_infos = [
+        {"name": "1/S1", "channels": 3,
+         "dims": SimpleNamespace(z=1, x=16, y=16), "bit_depth": [16]},
+        {"name": "1/S2", "channels": 3,
+         "dims": SimpleNamespace(z=1, x=16, y=16), "bit_depth": [16]},
+    ]
+    monkeypatch.setattr(cli, "LifFile", lambda path: _fake_lif(fake_infos))
     captured: list[list[str]] = []
 
     real_build = cli.build_figure
@@ -593,7 +604,11 @@ def test_cli_warns_on_unused_series_keys(tmp_path, monkeypatch):
     )
     # The figures path opens LifFile unconditionally; stub it so the
     # empty .lif fixture doesn't blow up.
-    monkeypatch.setattr(cli, "LifFile", lambda path: object())
+    fake_infos = [
+        {"name": "1/Real", "channels": 2,
+         "dims": SimpleNamespace(z=1, x=8, y=8), "bit_depth": [16]},
+    ]
+    monkeypatch.setattr(cli, "LifFile", lambda path: _fake_lif(fake_infos))
 
     runner = CliRunner()
     result = runner.invoke(main, [str(lif), "--no-metadata"])
@@ -618,7 +633,6 @@ def test_cli_max_memory_fraction_flag_parses(tmp_path):
 
 def test_skips_series_when_predicted_exceeds_budget(tmp_path, monkeypatch):
     """A series whose predicted size > fraction × available RAM is skipped."""
-    import numpy as np
     from lif_figure import cli
 
     lif = tmp_path / "exp.lif"
@@ -631,15 +645,13 @@ def test_skips_series_when_predicted_exceeds_budget(tmp_path, monkeypatch):
     )
 
     monkeypatch.setattr(cli, "list_series", lambda p: ["Series001"])
-    # Stub LifFile so the figures path can open the empty .lif fixture.
     fake_info = {
         "name": "Series001",
         "channels": 2,
-        "dims": _SimpleDims(z=10, x=2048, y=2048),
+        "dims": SimpleNamespace(z=10, x=2048, y=2048),
         "bit_depth": [16],
     }
-    monkeypatch.setattr(cli, "LifFile",
-        lambda path: type("Fake", (), {"image_list": [fake_info]})())
+    monkeypatch.setattr(cli, "LifFile", lambda path: _fake_lif([fake_info]))
 
     runner = CliRunner()
     result = runner.invoke(main, [str(lif), "--no-metadata"])
@@ -664,12 +676,11 @@ def test_runs_normally_when_within_budget(tmp_path, monkeypatch):
     fake_info = {
         "name": "Series001",
         "channels": 2,
-        "dims": _SimpleDims(z=2, x=8, y=8),
+        "dims": SimpleNamespace(z=2, x=8, y=8),
         "bit_depth": [16],
     }
     monkeypatch.setattr(cli, "list_series", lambda p: ["Series001"])
-    monkeypatch.setattr(cli, "LifFile",
-        lambda path: type("Fake", (), {"image_list": [fake_info]})())
+    monkeypatch.setattr(cli, "LifFile", lambda path: _fake_lif([fake_info]))
     fake_data = np.zeros((2, 8, 8), dtype=np.uint16)
     monkeypatch.setattr(cli, "read_series",
         lambda path, name, zstack: (fake_data, 1.0, None))

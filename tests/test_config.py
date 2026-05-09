@@ -60,6 +60,20 @@ def test_load_config_parses_max_memory_fraction(tmp_path):
     assert cfg.max_memory_fraction == 0.5
 
 
+def test_load_config_rejects_out_of_range_memory_fraction(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("max_memory_fraction: 1.5\n")
+    with pytest.raises(ValueError, match="max_memory_fraction"):
+        load_config(config_file)
+
+
+def test_load_config_rejects_zero_memory_fraction(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("max_memory_fraction: 0\n")
+    with pytest.raises(ValueError, match="max_memory_fraction"):
+        load_config(config_file)
+
+
 def test_config_channels_default_none():
     """Config.channels defaults to None (unset)."""
     assert Config().channels is None

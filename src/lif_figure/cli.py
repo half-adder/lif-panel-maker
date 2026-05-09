@@ -323,10 +323,10 @@ def main() -> None:
 )
 @click.option(
     "--max-memory-fraction",
-    type=float,
+    type=click.FloatRange(0.0, 1.0, min_open=True),
     default=None,
     help="Skip a series if predicted in-RAM size exceeds this fraction of "
-         "available system RAM (default: 0.75).",
+         "available system RAM (default: 0.75). Must be in (0, 1].",
 )
 def figures(
     input_file: str,
@@ -474,7 +474,7 @@ def figures(
     # Build name -> info map for the per-series memory budget check.
     info_by_name = {
         info.get("name", f"Series {idx}"): info
-        for idx, info in enumerate(getattr(lif, "image_list", []) or [])
+        for idx, info in enumerate(lif.image_list)
     }
 
     # Process each series
@@ -493,8 +493,14 @@ def figures(
             # Memory-budget check: predict in-RAM cost and skip if it
             # exceeds the configured fraction of currently-available RAM.
             info = info_by_name.get(series_name)
-            if info is not None:
-                predicted = predict_series_bytes(info, zstack.split(":")[0])
+            if info is None:
+                click.echo(
+                    f" [warn: no LIF metadata for {series_name!r}; "
+                    f"memory budget check skipped]",
+                    nl=False,
+                )
+            else:
+                predicted = predict_series_bytes(info, zstack)
                 available = psutil.virtual_memory().available
                 budget = int(available * cfg.max_memory_fraction)
                 if predicted > budget:

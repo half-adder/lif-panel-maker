@@ -264,6 +264,17 @@ def test_predict_bytes_max_with_single_z_returns_two_slices():
     assert predict_series_bytes(info, "max") == 2 * 2 * 512 * 512 * 2
 
 
+def test_predict_bytes_max_with_range_treated_as_max():
+    """max:5-15 syntax predicts the same as plain max; Z-range affects
+    output, not peak."""
+    info = {
+        "channels": 2,
+        "dims": _dims(z=20, x=512, y=512),
+        "bit_depth": [16],
+    }
+    assert predict_series_bytes(info, "max:5-15") == predict_series_bytes(info, "max")
+
+
 def test_predict_bytes_rejects_unknown_mode():
     import pytest
     info = {
