@@ -2,6 +2,10 @@
 
 from datetime import date
 
+import pytest
+from click.testing import CliRunner
+
+from lif_figure.cli import main
 from lif_figure.init import scaffold_yaml
 
 
@@ -76,7 +80,6 @@ def test_scaffold_channel_placeholder_arity():
 
 
 def test_scaffold_empty_input_raises():
-    import pytest
     with pytest.raises(ValueError, match="No series"):
         scaffold_yaml(
             lif_name="x.lif", today=date(2026, 5, 8),
@@ -120,13 +123,6 @@ def test_scaffold_handles_special_characters_in_key():
     assert parsed["collections"]['a"b']["channels"] == "DAPI,Ch1"
     assert parsed["collections"]['c\\d']["channels"] == "DAPI,Ch1"
 
-
-from pathlib import Path
-
-import pytest
-from click.testing import CliRunner
-
-from lif_figure.cli import main
 
 
 def test_init_writes_default_path_next_to_lif(tmp_path, monkeypatch):

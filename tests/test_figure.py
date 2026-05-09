@@ -1,6 +1,5 @@
 """Tests for figure module."""
 
-import pytest
 import numpy as np
 import matplotlib.pyplot as plt
 

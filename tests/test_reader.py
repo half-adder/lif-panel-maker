@@ -1,12 +1,8 @@
 """Tests for LIF reader module."""
 
-import pytest
 import numpy as np
-from unittest.mock import MagicMock, patch
 
 from lif_figure.reader import (
-    list_series,
-    read_series,
     apply_max_projection,
     parse_zstack_mode,
 )

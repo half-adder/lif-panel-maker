@@ -1,7 +1,6 @@
 """Integration tests for lif-figure CLI."""
 
 import pytest
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 from click.testing import CliRunner
 import numpy as np

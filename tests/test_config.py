@@ -1,7 +1,6 @@
 """Tests for config module."""
 
 import pytest
-from pathlib import Path
 
 from lif_figure.config import Config, load_config
 
@@ -274,7 +273,6 @@ def test_load_config_parses_series_block(tmp_path):
 
 
 def test_load_config_rejects_non_mapping_series(tmp_path):
-    import pytest
     config_file = tmp_path / "config.yaml"
     config_file.write_text("series:\n  - just_a_list\n")
     with pytest.raises(ValueError, match="series.*mapping"):
