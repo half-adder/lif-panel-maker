@@ -55,7 +55,7 @@ def resolve_series_config(
 
     cli_overrides come from CLI flags (already-applied to base). This
     function applies the per-collection block on top."""
-    return base.resolve_for(collection_key(series_name))
+    return base.resolve_for(collection_key(series_name), series_name)
 
 
 # Mapping: CLI flag dest name -> field name in collection block.
@@ -456,8 +456,7 @@ def figures(
             series_cfg = resolve_series_config(cfg, series_name, {})
             if series_cfg.channels is None:
                 click.echo(
-                    f" [SKIP: no channels configured for collection "
-                    f"'{collection_key(series_name)}']"
+                    f" [SKIP: no channels configured for series '{series_name}']"
                 )
                 continue
             channel_names = series_cfg.channels

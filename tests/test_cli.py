@@ -493,3 +493,44 @@ class TestParseSeriesIndices:
         """Overlapping ranges raise error."""
         with pytest.raises(ValueError, match=r"Duplicate index"):
             parse_series_indices("1..5,3..7", 10)
+
+
+def test_per_series_channels_overrides_collection(tmp_path, monkeypatch):
+    """A series block in YAML overrides the collection's channels for that series."""
+    import numpy as np
+    from lif_figure import cli
+
+    lif = tmp_path / "exp.lif"
+    lif.touch()
+    cfg_path = tmp_path / "lif-figure.yaml"
+    cfg_path.write_text(
+        'collections:\n'
+        '  "1":\n'
+        '    channels: "DAPI,ALFA,FLAG"\n'
+        'series:\n'
+        '  "1/S2":\n'
+        '    channels: "DAPI,ALFA,H4K20me1"\n'
+    )
+
+    monkeypatch.setattr(cli, "list_series", lambda p: ["1/S1", "1/S2"])
+    fake_data = np.zeros((3, 16, 16), dtype=np.uint16)
+    monkeypatch.setattr(
+        cli, "read_series",
+        lambda path, name, zstack: (fake_data, 1.0, None),
+    )
+    monkeypatch.setattr(cli, "LifFile", lambda path: object())
+    captured: list[list[str]] = []
+
+    real_build = cli.build_figure
+
+    def spy_build(data, channel_names, *args, **kwargs):
+        captured.append(list(channel_names))
+        return real_build(data, channel_names, *args, **kwargs)
+
+    monkeypatch.setattr(cli, "build_figure", spy_build)
+
+    runner = CliRunner()
+    result = runner.invoke(main, [str(lif), "--no-metadata"])
+    assert result.exit_code == 0, result.output
+    assert captured[0] == ["DAPI", "ALFA", "FLAG"]
+    assert captured[1] == ["DAPI", "ALFA", "H4K20me1"]
