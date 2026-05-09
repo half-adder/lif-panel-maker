@@ -157,6 +157,31 @@ Notes:
 - If both `--channels` (CLI) and a `collections.X.channels` block are set, the CLI errors at startup.
 - Collection keys with no matching series in the LIF emit a warning.
 
+#### Per-series overrides
+
+For series that diverge from their collection's defaults (different channel counts, or different antibody labels at the same channel index), add a top-level `series:` map keyed by the full series name as it appears in the LIF.
+
+```yaml
+collections:
+  "1":
+    channels: "DAPI,ALFA,FLAG"
+
+series:
+  "1/Series003":
+    channels: "DAPI,ALFA,H4K20me1"
+  "Series010":            # bare series at LIF root
+    channels: "DAPI,ALFA,FLAG"
+    colors:
+      FLAG: "yellow"
+```
+
+Notes:
+- Keys are full series names (e.g. `"1/Series003"` for collection-grouped, `"Series010"` for bare). Basename-only keying would be ambiguous when the LIF mixes both.
+- Series-level settings override collection-level ones field-by-field. `colors:` dict-unions across global, collection, and series layers.
+- If both `--channels` (CLI) and any `series.X.channels` block are set, the CLI errors at startup.
+- Series keys with no matching series in the LIF emit a warning.
+- `lif-figure init` scaffolds entries for series whose channel count differs from their collection's modal count.
+
 ### Default output paths
 
 - Without `--output`, figures go to `<lif-dir>/figures/` (a sibling of the LIF file), not `./figures/`.
