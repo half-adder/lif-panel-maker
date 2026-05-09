@@ -29,6 +29,7 @@ class Config:
     per_slice_norm: Optional[bool] = None
     show_metadata: Optional[bool] = None
     collections: dict[str, dict] = field(default_factory=dict)
+    series: dict[str, dict] = field(default_factory=dict)
 
     def get_color(self, channel_name: str, index: int) -> str:
         """Get color for a channel, checking overrides first."""
@@ -75,6 +76,7 @@ class Config:
             per_slice_norm=block.get("per_slice_norm", self.per_slice_norm),
             show_metadata=block.get("show_metadata", self.show_metadata),
             collections=self.collections,  # carry through unchanged
+            series=self.series,  # carry through unchanged
         )
 
 
@@ -110,6 +112,10 @@ def load_config(config_path: Optional[Path]) -> Config:
     if not isinstance(collections_raw, dict):
         raise ValueError("'collections' must be a mapping")
 
+    series_raw = data.get("series", {}) or {}
+    if not isinstance(series_raw, dict):
+        raise ValueError("'series' must be a mapping")
+
     return Config(
         color_overrides=color_overrides,
         dpi=data.get("dpi", 300),
@@ -122,4 +128,5 @@ def load_config(config_path: Optional[Path]) -> Config:
         per_slice_norm=data.get("per_slice_norm"),
         show_metadata=data.get("show_metadata"),
         collections=collections_raw,
+        series=series_raw,
     )

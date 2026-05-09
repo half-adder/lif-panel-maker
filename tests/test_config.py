@@ -174,3 +174,34 @@ class TestResolveFor:
         base = Config(channels=["A"], collections={"1": {"channels": "X,Y"}})
         _ = base.resolve_for("1")
         assert base.channels == ["A"]
+
+
+def test_config_series_default_empty():
+    assert Config().series == {}
+
+
+def test_load_config_parses_series_block(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(
+        'series:\n'
+        '  "1/Series003":\n'
+        '    channels: "DAPI,ALFA,H4K20me1"\n'
+        '  "Series010":\n'
+        '    channels: "DAPI,ALFA,FLAG"\n'
+        '    background: "white"\n'
+    )
+
+    cfg = load_config(config_file)
+
+    assert cfg.series == {
+        "1/Series003": {"channels": "DAPI,ALFA,H4K20me1"},
+        "Series010": {"channels": "DAPI,ALFA,FLAG", "background": "white"},
+    }
+
+
+def test_load_config_rejects_non_mapping_series(tmp_path):
+    import pytest
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("series:\n  - just_a_list\n")
+    with pytest.raises(ValueError, match="series.*mapping"):
+        load_config(config_file)
