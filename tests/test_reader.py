@@ -1,6 +1,7 @@
 """Tests for LIF reader module."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -9,6 +10,7 @@ from lif_figure import reader
 from lif_figure.reader import (
     apply_max_projection,
     parse_zstack_mode,
+    predict_series_bytes,
     read_series,
 )
 
@@ -194,3 +196,58 @@ def test_read_series_frames_mode_unchanged():
 
     assert data.shape == (3, 2, 4, 4)
     np.testing.assert_array_equal(data, stack)
+
+
+def _dims(*, z, x, y):
+    return SimpleNamespace(z=z, x=x, y=y)
+
+
+def test_predict_bytes_max_mode_uses_two_slices():
+    info = {
+        "channels": 4,
+        "dims": _dims(z=50, x=2048, y=2048),
+        "bit_depth": [16],
+    }
+    # max mode after streaming: 2 x C x H x W x 2 bytes
+    assert predict_series_bytes(info, "max") == 2 * 4 * 2048 * 2048 * 2
+
+
+def test_predict_bytes_rows_mode_uses_full_stack():
+    info = {
+        "channels": 4,
+        "dims": _dims(z=50, x=2048, y=2048),
+        "bit_depth": [16],
+    }
+    assert predict_series_bytes(info, "rows") == 50 * 4 * 2048 * 2048 * 2
+
+
+def test_predict_bytes_frames_mode_uses_full_stack():
+    info = {
+        "channels": 4,
+        "dims": _dims(z=50, x=2048, y=2048),
+        "bit_depth": [16],
+    }
+    assert predict_series_bytes(info, "frames") == 50 * 4 * 2048 * 2048 * 2
+
+
+def test_predict_bytes_defaults_to_16_bit_when_missing():
+    info = {"channels": 2, "dims": _dims(z=10, x=512, y=512)}
+    assert predict_series_bytes(info, "rows") == 10 * 2 * 512 * 512 * 2
+
+
+def test_predict_bytes_treats_missing_z_as_one():
+    info = {
+        "channels": 1,
+        "dims": _dims(z=None, x=512, y=512),
+        "bit_depth": [16],
+    }
+    assert predict_series_bytes(info, "max") == 2 * 1 * 512 * 512 * 2
+
+
+def test_predict_bytes_8_bit_halves_size():
+    info = {
+        "channels": 2,
+        "dims": _dims(z=10, x=512, y=512),
+        "bit_depth": [8],
+    }
+    assert predict_series_bytes(info, "rows") == 10 * 2 * 512 * 512 * 1

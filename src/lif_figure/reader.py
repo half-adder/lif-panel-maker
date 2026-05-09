@@ -278,6 +278,25 @@ def list_series(path: Path) -> list[str]:
     return [info.get("name", f"Series {i}") for i, info in enumerate(lif.image_list)]
 
 
+def predict_series_bytes(info: dict, mode: str) -> int:
+    """Predict in-RAM bytes for read_series with the given zstack mode.
+
+    `max` mode streams Z slices, so peak RAM is 2 slices (the running
+    accumulator plus the one being read). `frames` and `rows` keep the
+    full (Z, C, H, W) stack in memory. Defaults to 16-bit when bit_depth
+    is absent from the info dict.
+    """
+    dims = info["dims"]
+    n_z = getattr(dims, "z", None) or 1
+    n_c = info.get("channels", 1)
+    h = getattr(dims, "y", 1) or 1
+    w = getattr(dims, "x", 1) or 1
+    bits = (info.get("bit_depth") or [16])[0]
+    bytes_per_px = max(bits // 8, 1)
+    slice_bytes = n_c * h * w * bytes_per_px
+    return (2 if mode == "max" else n_z) * slice_bytes
+
+
 def read_series(
     path: Path,
     series_name: str,
