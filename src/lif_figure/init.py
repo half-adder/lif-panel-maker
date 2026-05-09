@@ -47,10 +47,12 @@ def scaffold_yaml(
     lines.append("")
     lines.append("collections:")
 
+    modals: dict[str, int] = {}
     for key, members in grouped.items():
         names = [n for n, _ in members]
         counts = [c for _, c in members]
         modal_count, _ = Counter(counts).most_common(1)[0]
+        modals[key] = modal_count
         placeholder = _placeholder_channels(modal_count)
 
         head = ", ".join(names[:3])
@@ -68,8 +70,7 @@ def scaffold_yaml(
     # collection's modal count.
     outliers: list[tuple[str, int]] = []
     for key, members in grouped.items():
-        counts = [c for _, c in members]
-        modal = Counter(counts).most_common(1)[0][0]
+        modal = modals[key]
         for name, count in members:
             if count != modal:
                 outliers.append((name, count))
@@ -81,7 +82,7 @@ def scaffold_yaml(
             placeholder = _placeholder_channels(count)
             owning_key = _collection_key(name)
             owning_repr = json.dumps(owning_key) if owning_key else '""'
-            modal_for_owner = Counter(c for _, c in grouped[owning_key]).most_common(1)[0][0]
+            modal_for_owner = modals[owning_key]
             lines.append(
                 f'  {json.dumps(name)}:  '
                 f'# {count} channels (collection {owning_repr} modal is {modal_for_owner})'
