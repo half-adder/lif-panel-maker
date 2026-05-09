@@ -16,6 +16,7 @@ dependencies = [
     "readlif",
     "click>=8.0",
     "matplotlib>=3.5",
+    "psutil",
 ]
 
 [project.optional-dependencies]

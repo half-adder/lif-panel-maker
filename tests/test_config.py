@@ -49,6 +49,17 @@ background: white
     assert config.get_color("DAPI", 0) == "cyan"
 
 
+def test_config_max_memory_fraction_default():
+    assert Config().max_memory_fraction == 0.75
+
+
+def test_load_config_parses_max_memory_fraction(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("max_memory_fraction: 0.5\n")
+    cfg = load_config(config_file)
+    assert cfg.max_memory_fraction == 0.5
+
+
 def test_config_channels_default_none():
     """Config.channels defaults to None (unset)."""
     assert Config().channels is None

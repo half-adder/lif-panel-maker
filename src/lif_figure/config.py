@@ -30,6 +30,7 @@ class Config:
     show_metadata: Optional[bool] = None
     collections: dict[str, dict] = field(default_factory=dict)
     series: dict[str, dict] = field(default_factory=dict)
+    max_memory_fraction: float = 0.75
 
     def get_color(self, channel_name: str, index: int) -> str:
         """Get color for a channel, checking overrides first."""
@@ -159,4 +160,5 @@ def load_config(config_path: Optional[Path]) -> Config:
         show_metadata=data.get("show_metadata"),
         collections=collections_raw,
         series=series_raw,
+        max_memory_fraction=float(data.get("max_memory_fraction", 0.75)),
     )
