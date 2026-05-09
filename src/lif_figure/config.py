@@ -39,13 +39,22 @@ class Config:
             return self.colors[index]
         return "gray"
 
-    def resolve_for(self, collection_key: str) -> "Config":
+    def resolve_for(
+        self,
+        collection_key: str,
+        series_name: Optional[str] = None,
+    ) -> "Config":
         """Return a new Config with the per-collection block applied.
 
-        Per-collection fields override base fields. ``color_overrides`` merges
-        as a dict union with per-collection keys winning. Fields not set in
-        the per-collection block fall through to the base."""
+        Per-collection fields override base fields. If ``series_name`` is given
+        and matches a key in ``self.series``, that block is applied last on top
+        of the per-collection block, field-by-field. ``color_overrides`` merges
+        as a dict union across all three layers (base, collection, series),
+        with later layers winning. Fields not set in a layer fall through to
+        the next-lower layer."""
         block = self.collections.get(collection_key, {}) or {}
+        sblock = self.series.get(series_name, {}) if series_name is not None else {}
+        sblock = sblock or {}
 
         channels = self.channels
         if "channels" in block:
@@ -63,18 +72,39 @@ class Config:
             if isinstance(pct, list) and len(pct) == 2:
                 auto_contrast_percentiles = (float(pct[0]), float(pct[1]))
 
+        # Series-layer overlay
+        if "channels" in sblock:
+            raw = sblock["channels"]
+            if isinstance(raw, str):
+                channels = [c.strip() for c in raw.split(",") if c.strip()]
+            elif isinstance(raw, list):
+                channels = [str(c).strip() for c in raw]
+
+        color_overrides = {**color_overrides, **(sblock.get("colors") or {})}
+
+        if "auto_contrast_percentiles" in sblock:
+            pct = sblock["auto_contrast_percentiles"]
+            if isinstance(pct, list) and len(pct) == 2:
+                auto_contrast_percentiles = (float(pct[0]), float(pct[1]))
+
         return Config(
             colors=list(self.colors),
             color_overrides=color_overrides,
-            dpi=block.get("dpi", self.dpi),
-            font_size=block.get("font_size", self.font_size),
-            scale_bar_height=block.get("scale_bar_height", self.scale_bar_height),
-            background=block.get("background", self.background),
+            dpi=sblock.get("dpi", block.get("dpi", self.dpi)),
+            font_size=sblock.get("font_size", block.get("font_size", self.font_size)),
+            scale_bar_height=sblock.get(
+                "scale_bar_height", block.get("scale_bar_height", self.scale_bar_height)
+            ),
+            background=sblock.get("background", block.get("background", self.background)),
             auto_contrast_percentiles=auto_contrast_percentiles,
             channels=channels,
-            zstack=block.get("zstack", self.zstack),
-            per_slice_norm=block.get("per_slice_norm", self.per_slice_norm),
-            show_metadata=block.get("show_metadata", self.show_metadata),
+            zstack=sblock.get("zstack", block.get("zstack", self.zstack)),
+            per_slice_norm=sblock.get(
+                "per_slice_norm", block.get("per_slice_norm", self.per_slice_norm)
+            ),
+            show_metadata=sblock.get(
+                "show_metadata", block.get("show_metadata", self.show_metadata)
+            ),
             collections=self.collections,  # carry through unchanged
             series=self.series,  # carry through unchanged
         )

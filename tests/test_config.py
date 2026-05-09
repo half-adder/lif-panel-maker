@@ -176,6 +176,80 @@ class TestResolveFor:
         assert base.channels == ["A"]
 
 
+def test_resolve_for_one_arg_still_works():
+    base = Config(channels=["A"], collections={"1": {"channels": "X,Y"}})
+    # Single-arg form (no series_name) means: skip the series-layer overlay.
+    resolved = base.resolve_for("1")
+    assert resolved.channels == ["X", "Y"]
+
+
+class TestResolveForSeries:
+    """resolve_for(collection_key, series_name) overlays the per-series block on
+    top of the per-collection block."""
+
+    def test_series_overrides_collection_channels(self):
+        base = Config(
+            channels=["DAPI", "Ch1", "Ch2"],
+            collections={"1": {"channels": "DAPI,ALFA,FLAG"}},
+            series={"1/Series003": {"channels": "DAPI,ALFA,H4K20me1"}},
+        )
+        resolved = base.resolve_for("1", "1/Series003")
+        assert resolved.channels == ["DAPI", "ALFA", "H4K20me1"]
+
+    def test_series_falls_through_to_collection_when_unset(self):
+        base = Config(
+            channels=["DAPI", "Ch1", "Ch2"],
+            collections={"1": {"channels": "DAPI,ALFA,FLAG", "background": "black"}},
+            series={"1/Series003": {"background": "white"}},
+        )
+        resolved = base.resolve_for("1", "1/Series003")
+        # channels falls through from collection; background overridden by series.
+        assert resolved.channels == ["DAPI", "ALFA", "FLAG"]
+        assert resolved.background == "white"
+
+    def test_color_overrides_dict_union_across_layers(self):
+        base = Config(
+            color_overrides={"DAPI": "cyan"},
+            collections={"1": {"colors": {"ALFA": "magenta"}}},
+            series={"1/S1": {"colors": {"FLAG": "yellow", "ALFA": "orange"}}},
+        )
+        resolved = base.resolve_for("1", "1/S1")
+        assert resolved.color_overrides == {
+            "DAPI": "cyan",       # from base
+            "ALFA": "orange",     # series wins over collection
+            "FLAG": "yellow",     # added by series
+        }
+
+    def test_unknown_series_falls_through_to_collection(self):
+        base = Config(
+            collections={"1": {"channels": "DAPI,ALFA"}},
+            series={"1/OtherSeries": {"channels": "DAPI"}},
+        )
+        resolved = base.resolve_for("1", "1/Series003")
+        assert resolved.channels == ["DAPI", "ALFA"]
+
+    def test_bare_series_with_empty_collection(self):
+        base = Config(
+            collections={"": {"channels": "DAPI,Ch1"}},
+            series={"Series010": {"channels": "DAPI,ALFA,FLAG"}},
+        )
+        resolved = base.resolve_for("", "Series010")
+        assert resolved.channels == ["DAPI", "ALFA", "FLAG"]
+
+    def test_resolve_does_not_mutate_base(self):
+        base = Config(
+            channels=["A"],
+            collections={"1": {"channels": "X,Y"}},
+            series={"1/S1": {"channels": "P,Q"}},
+        )
+        _ = base.resolve_for("1", "1/S1")
+        assert base.channels == ["A"]
+
+    def test_series_block_accepts_list_channels(self):
+        base = Config(series={"1/S1": {"channels": ["DAPI", "ALFA"]}})
+        assert base.resolve_for("1", "1/S1").channels == ["DAPI", "ALFA"]
+
+
 def test_config_series_default_empty():
     assert Config().series == {}
 
