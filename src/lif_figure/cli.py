@@ -399,9 +399,9 @@ def figures(
 
     # Apply CLI flag overrides to the base Config. Channels and background use
     # Click default=None, so `is not None` reliably signals user intent.
-    # zstack, per_slice_norm, and show_metadata still flow through local
-    # variables in the loop; per-collection wiring lands when those fields
-    # are actually consumed downstream.
+    # zstack, per_slice_norm, and show_metadata are resolved per-series inside
+    # the loop (see eff_* locals), so CLI values flow through the local
+    # variables rather than the Config.
     if channels is not None:
         cfg.channels = [c.strip() for c in channels.split(",") if c.strip()]
     if background is not None:
@@ -490,6 +490,21 @@ def figures(
                 continue
             channel_names = series_cfg.channels
 
+            # Resolve per-collection / per-series overrides for fields that
+            # control the loop's branching and side-effects. CLI flags act as
+            # the fallback when the YAML doesn't override.
+            eff_zstack = series_cfg.zstack or zstack
+            eff_per_slice_norm = (
+                series_cfg.per_slice_norm
+                if series_cfg.per_slice_norm is not None
+                else per_slice_norm
+            )
+            eff_show_metadata = (
+                series_cfg.show_metadata
+                if series_cfg.show_metadata is not None
+                else show_metadata
+            )
+
             # Memory-budget check: predict in-RAM cost and skip if it
             # exceeds the configured fraction of currently-available RAM.
             info = info_by_name.get(series_name)
@@ -500,10 +515,7 @@ def figures(
                     nl=False,
                 )
             else:
-                # TODO: when per-collection/per-series `zstack` overrides are
-                # wired through to `read_series`, predict against the resolved
-                # mode (`series_cfg.zstack or zstack`) instead of the CLI value.
-                predicted = predict_series_bytes(info, zstack)
+                predicted = predict_series_bytes(info, eff_zstack)
                 available = psutil.virtual_memory().available
                 budget = int(available * cfg.max_memory_fraction)
                 if predicted > budget:
@@ -514,11 +526,11 @@ def figures(
                     )
                     continue
 
-            data, pixel_size_um, z_pixel_size_um = read_series(input_path, series_name, zstack)
+            data, pixel_size_um, z_pixel_size_um = read_series(input_path, series_name, eff_zstack)
 
             # Extract metadata if needed
             metadata = None
-            if show_metadata:
+            if eff_show_metadata:
                 metadata = extract_series_metadata(lif, series_name)
 
             # Validate channel count
@@ -536,7 +548,7 @@ def figures(
                 # Single figure (max projection)
                 fig = build_figure(
                     data, channel_names, series_cfg, pixel_size_um,
-                    metadata=metadata, show_metadata=show_metadata
+                    metadata=metadata, show_metadata=eff_show_metadata
                 )
 
                 output_file = output_path / series_to_path(series_name).with_suffix(".pdf")
@@ -546,14 +558,14 @@ def figures(
 
                 click.echo(f" → {output_file}")
 
-            elif zstack == "frames":
+            elif eff_zstack == "frames":
                 # Separate PDF per Z frame
                 subdir = output_path / series_to_path(series_name)
                 subdir.mkdir(parents=True, exist_ok=True)
 
                 # Compute stack-wide normalization ranges (unless per-slice)
                 norm_ranges = None
-                if not per_slice_norm:
+                if not eff_per_slice_norm:
                     norm_ranges = compute_normalization_ranges(
                         data, series_cfg.auto_contrast_percentiles
                     )
@@ -561,7 +573,7 @@ def figures(
                 for z in range(data.shape[0]):
                     fig = build_figure(
                         data[z], channel_names, series_cfg, pixel_size_um,
-                        metadata=metadata, show_metadata=show_metadata,
+                        metadata=metadata, show_metadata=eff_show_metadata,
                         normalization_ranges=norm_ranges,
                     )
                     output_file = subdir / f"z{z:02d}.pdf"
@@ -570,10 +582,10 @@ def figures(
 
                 click.echo(f" → {subdir}/ ({data.shape[0]} frames)")
 
-            elif zstack == "rows":
+            elif eff_zstack == "rows":
                 # All Z frames as rows in single PDF
                 norm_ranges = None
-                if not per_slice_norm:
+                if not eff_per_slice_norm:
                     norm_ranges = compute_normalization_ranges(
                         data, series_cfg.auto_contrast_percentiles
                     )
@@ -581,7 +593,7 @@ def figures(
                 fig = build_rows_figure(
                     data, channel_names, series_cfg, pixel_size_um,
                     z_pixel_size_um=z_pixel_size_um,
-                    metadata=metadata, show_metadata=show_metadata,
+                    metadata=metadata, show_metadata=eff_show_metadata,
                     normalization_ranges=norm_ranges,
                 )
 
