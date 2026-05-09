@@ -67,8 +67,10 @@ collections:
    - Apply CLI flags.
    - Apply the per-collection block field-by-field. `colors` (the override
      map) merges as a dict union; every other field replaces.
-4. If `channels` is still unset, error:
-   `"Series '<name>' (collection '<key>') has no channels configured."`
+4. If `channels` is still unset, skip the series with a message
+   `[SKIP: no channels configured for collection '<key>']` and continue
+   with the next series. This matches the existing skip behavior for
+   channel-count mismatches (one bad series should not halt the batch).
 
 Only exact collection paths match. `"A/B/Series001"` is not matched by a
 key of `"A"`. Ancestor walk and glob/regex matching are explicitly out of
