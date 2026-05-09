@@ -53,7 +53,7 @@ uv tool upgrade lif-figure
 lif-figure input.lif --channels "DAPI,GFP,mCherry"
 ```
 
-This processes all series in the LIF file and outputs PDF figures to `./figures/`.
+This processes all series in the LIF file and outputs PDF figures to `<lif-dir>/figures/` (a `figures/` directory next to the input LIF file).
 
 **Important:** All series in the LIF file are expected to contain the same channels in the same order. The `--channels` argument defines the labels applied to each channel by index (first name = channel 0, second = channel 1, etc.). Series with a different number of channels will be skipped.
 
@@ -71,10 +71,10 @@ lif-figure input.lif \
 
 | Option | Short | Description |
 |--------|-------|-------------|
-| `--channels` | `-c` | Channel names, comma-separated (required) |
+| `--channels` | `-c` | Channel names, comma-separated (required unless set in YAML) |
 | `--series` | `-s` | Series to process, comma-separated (default: all) |
 | `--series-index` | `-si` | Series indices: `5`, `2..5`, `-1`, `3..`, `..3` (0-indexed) |
-| `--output` | `-o` | Output directory (default: `./figures`) |
+| `--output` | `-o` | Output directory (default: `<lif-dir>/figures/`) |
 | `--zstack` | `-z` | Z-stack mode: `max`, `max:START-END`, `frames` (default: `max`) |
 | `--config` | | YAML config file path |
 | `--auto-contrast` | `-a` | Enable auto-contrast (optional: `LOW,HIGH` percentiles) |
@@ -91,9 +91,25 @@ lif-figure input.lif \
 
 When using `frames` or `rows` mode, intensity normalization is computed across the entire Z-stack by default. This ensures consistent brightness across slices, allowing you to compare intensity between Z positions. Use `--per-slice-norm` if you want each slice normalized independently.
 
+### Scaffolding a config from a LIF
+
+`lif-figure init INPUT.lif` inspects a LIF file and writes a starter
+`lif-figure.yaml` next to it (default: `<lif-dir>/lif-figure.yaml`).
+The scaffold groups series by collection and emits a `channels:`
+placeholder of the right channel count for each.
+
+```bash
+lif-figure init data/exp.lif             # writes data/lif-figure.yaml
+lif-figure init data/exp.lif -o cfg.yaml # custom output
+lif-figure init data/exp.lif --force     # overwrite existing
+```
+
+You then edit the placeholders to reflect the actual antibodies/dyes
+for each collection.
+
 ### Configuration File
 
-Create `lif-figure.yaml` in your working directory (auto-detected) or specify with `--config`:
+Create `lif-figure.yaml` next to your LIF file (auto-detected) or specify with `--config`. Config auto-detection order: explicit `--config`, then `<lif-dir>/lif-figure.yaml`, then `./lif-figure.yaml`, then none.
 
 ```yaml
 # Channel color overrides
@@ -111,6 +127,40 @@ background: black
 # Auto-contrast percentiles (optional)
 auto_contrast_percentiles: [0.1, 99.9]
 ```
+
+#### Per-collection overrides
+
+When a single LIF contains multiple collections (folders) with different staining, use a `collections:` block to override any config field per collection. Keys are exact collection paths (everything before the last `/` in the series name).
+
+```yaml
+# Global defaults (applied unless a collection block overrides)
+auto_contrast_percentiles: [0.1, 99.9]
+
+# Per-collection overrides, match by exact collection path
+collections:
+  "1":
+    channels: "DAPI,ALFA (Rb 1:500),H4K20me1 (Mo)"
+  "2":
+    channels: "DAPI,ALFA (Rb 1:2,500),H4K20me1 (Mo)"
+  "3":
+    channels: "DAPI,ALFA (Rb 1:500),FLAG (Mo 1:200)"
+  "4":
+    channels: "DAPI,ALFA (Rb 1:500),FLAG (Mo 1:200)"
+    colors:
+      FLAG: "yellow"   # only for this collection
+```
+
+Notes:
+- Keys are exact collection paths (everything before the last `/` in the series name).
+- Per-collection settings override globals field-by-field.
+- `colors:` (per-collection) merges as a dict union into the global `colors:` map.
+- If both `--channels` (CLI) and a `collections.X.channels` block are set, the CLI errors at startup.
+- Collection keys with no matching series in the LIF emit a warning.
+
+### Default output paths
+
+- Without `--output`, figures go to `<lif-dir>/figures/` (a sibling of the LIF file), not `./figures/`.
+- Config auto-detection order: explicit `--config`, then `<lif-dir>/lif-figure.yaml`, then `./lif-figure.yaml`, then none.
 
 ## Output
 
