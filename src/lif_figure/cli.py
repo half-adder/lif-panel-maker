@@ -118,6 +118,13 @@ def unused_collection_keys(series_names: list[str], cfg: Config) -> list[str]:
     return sorted(k for k in cfg.collections if k not in used)
 
 
+def unused_series_keys(series_names: list[str], cfg: Config) -> list[str]:
+    """Return sorted list of series keys defined in cfg.series but not present
+    in series_names."""
+    used = set(series_names)
+    return sorted(k for k in cfg.series if k not in used)
+
+
 def default_output_dir(lif_path: Path) -> Path:
     return lif_path.resolve().parent / "figures"
 
@@ -453,6 +460,14 @@ def figures(
         click.echo(
             f"Warning: collection keys with no matching series: "
             f"{', '.join(repr(k) for k in unused)}",
+            err=True,
+        )
+
+    unused_s = unused_series_keys(series_names, cfg)
+    if unused_s:
+        click.echo(
+            f"Warning: series keys with no matching series: "
+            f"{', '.join(repr(k) for k in unused_s)}",
             err=True,
         )
 

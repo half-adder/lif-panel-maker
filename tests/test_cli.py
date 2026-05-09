@@ -555,3 +555,48 @@ def test_per_series_channels_overrides_collection(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert captured[0] == ["DAPI", "ALFA", "FLAG"]
     assert captured[1] == ["DAPI", "ALFA", "H4K20me1"]
+
+
+def test_unused_series_keys_helper():
+    from lif_figure.cli import unused_series_keys
+    cfg = Config(series={
+        "1/A": {"channels": "DAPI"},
+        "1/B": {"channels": "DAPI"},
+        "missing": {"channels": "DAPI"},
+    })
+    assert unused_series_keys(["1/A", "1/B", "1/C"], cfg) == ["missing"]
+
+
+def test_cli_warns_on_unused_series_keys(tmp_path, monkeypatch):
+    """A series key that matches no series in the LIF emits a warning."""
+    import numpy as np
+    from lif_figure import cli
+
+    lif = tmp_path / "exp.lif"
+    lif.touch()
+    cfg_path = tmp_path / "lif-figure.yaml"
+    cfg_path.write_text(
+        'collections:\n'
+        '  "1":\n'
+        '    channels: "DAPI,Ch1"\n'
+        'series:\n'
+        '  "1/Ghost":\n'
+        '    channels: "DAPI,Other"\n'
+    )
+
+    monkeypatch.setattr(cli, "list_series", lambda p: ["1/Real"])
+    fake_data = np.zeros((2, 8, 8), dtype=np.uint16)
+    monkeypatch.setattr(
+        cli, "read_series",
+        lambda path, name, zstack: (fake_data, 1.0, None),
+    )
+    # The figures path opens LifFile unconditionally; stub it so the
+    # empty .lif fixture doesn't blow up.
+    monkeypatch.setattr(cli, "LifFile", lambda path: object())
+
+    runner = CliRunner()
+    result = runner.invoke(main, [str(lif), "--no-metadata"])
+    assert result.exit_code == 0, result.output
+    assert "1/Ghost" in result.output
+    # The warning should mention "series" so users know which block is unused.
+    assert "series" in result.output.lower()
